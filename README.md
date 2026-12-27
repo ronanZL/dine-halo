@@ -1,12 +1,67 @@
 # DineHalo · 北美中餐 POS
 
+面向北美中餐馆的本地优先收银系统。当前 [M1](docs/specs/m1.md) 在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。入口见[项目状态](docs/project-status.md)、[路线图](docs/roadmap.md)、[开发指南](docs/development/local.md)。
+
+## 首次启动
+
+Windows x64、PowerShell、可用的 npm 和网络即可准备隔离工具链。需要 Microsoft Edge 运行端到端测试。已有 Node 26.15.1 和 pnpm 10.34.10 时可省略第一行。
+
+```powershell
+. .\tooling\activate.ps1
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+打开 [POS](http://127.0.0.1:5173)，[主机健康检查](http://127.0.0.1:4310/api/health) 应返回 ok。启动时自动迁移当前工作树的 `.local/dev/store.sqlite`，空库仅初始化虚构门店、菜单及桌台。无须单独建表或手动播种。按 Ctrl+C 停止，重新启动可核对历史。每个新 PowerShell 窗口先激活工具链。
+
+单独启动用 `pnpm dev:store` 或 `pnpm dev:pos`。端口冲突时在当前窗口设置 `$env:STORE_PORT='4311'` 和 `$env:POS_PORT='5174'`，两个应用用同一组值。也可以复制 .env.example 到根目录 .env。没有登录或设备认证，请保持本机回环访问。
+
+## 操作一笔堂食
+
+1. 右侧「开启营业日」→ A03 →「确认开桌」。误开且尚未加菜时可「撤销空桌」。
+2. C12 选蛋花汤，保留白饭，加入 $12.95。再点 C12，选酸辣汤和炒饭，加入 $14.45。核对应收 $27.40。
+3. 「提交厨房」→「确认提交」。查看厨房的两个待处理任务。当前没有打印机或厨房执行器。回「堂食」重新选择 A03。
+4. 「现金结账」→ $30 → 确认找零 $2.60 →「确认收款」。A03 恢复空闲。在「订单」和「审计」展开明细。
+5. 「营业」→「日结」→「确认日结」。独立空库本批次净收 $27.40。重启主机后再查订单、厨房、审计与营业报表。
+
+要从空白演示库重来，先停止本工作树的演示服务，处理完未决请求，再执行下列命令。重置只切换独立演示库指针，保留旧文件。新窗口默认回到开发库。
+
+```powershell
+$env:DINEHALO_ENV='demo'
+pnpm demo:reset
+pnpm dev
+```
+
+## 检查与目录
+
+```powershell
+pnpm test
+pnpm build
+pnpm test:e2e
+pnpm check
+```
+
+`check` 包含类型、ESLint、依赖边界、Prettier、Vitest、正式构建和 Playwright。单项检查与故障处理见[本地开发](docs/development/local.md)。
+
+| 位置 | 职责 |
+| --- | --- |
+| apps/store-core | Fastify、WebSocket、数据库 Worker、Kysely 与 better-sqlite3。模块处理营业日、堂食、订单、厨房和现金账单 |
+| apps/pos | React、Vite、TanStack Query、Zustand、Tailwind CSS、Radix 触屏终端 |
+| packages/domain-primitives | ID、金额、份数、营业日期和版本 |
+| packages/pricing | 纯 TypeScript 逐份计价，只依赖基础类型 |
+| packages/contracts | TypeBox 命令校验及查询、回执与错误类型。引用基础类型和计价类型 |
+| tooling | 隔离环境、依赖检查、演示重置和端到端验收 |
+| docs、prototypes | 决策、规格、产品设计与独立离线原型 |
+
+## 设计资料与离线原型
+
 [已确认的工程基线](docs/decisions/0001-engineering-baseline.md) · [领域模型与代码组织](docs/architecture/domain-model.md) · [AI 协作开发规范](docs/development/ai-workflow.md)
 
 [具体技术选型与 Windows 兼容性试验](docs/architecture/tech-stack.md)
 
 **[整体技术架构讨论稿](docs/architecture/system-design.md)** · 门店与云端分工、数据归属、并发交易、断网与恢复演练。
 
-DineHalo 进入工程开发阶段。松庭小馆为虚构演示餐厅。见 [M1 业务规格](docs/specs/m1.md)。
+以下原型使用模拟数据，不连接正式服务。
 
 **[打开松庭 AI 点餐原型](prototypes/online/index.html)** · [三套交互试用指南](docs/product/online-interaction.md) · [离线单文件版](prototypes/online/DineHalo.html)
 

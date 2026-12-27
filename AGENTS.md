@@ -1,20 +1,15 @@
-# Restaurant POS 项目上下文
+# DineHalo 项目上下文
 
-本仓库服务于面向北美中餐馆的独立 POS，当前处于产品设计与原型验证阶段。新会话先从 [README](README.md) 和[功能地图](docs/product/feature-map.md)了解进度。产品暂定名为 DineHalo，备选为 DineMetro。“松庭小馆”是虚构的演示餐厅。
+面向北美中餐馆的独立 POS，优先完整堂食，兼顾快餐、外带、电话、自营网页和统一取餐。订单来源、履约、支付与出餐分别建模。只用虚构或获授权的脱敏样本。禁止提交客户交易、雇主资料、凭据和本地运行数据。
 
-## 已确定的产品方向
+门店采用统一版本、岗位模板和配置。销售库存仅追踪可售份数。AI 从双语菜单、套餐检查和历史试算开始。正式方向是 React、Node.js、SQLite，后续接 Electron 与云端 PostgreSQL。
 
-- 完整堂食为首要体验。兼顾快餐、现场打包、电话接单、自营网页及统一取餐。订单来源、履约方式、支付和出餐分别建模。
-- AI 首次演示围绕中英文菜单迁移、套餐检查和历史订单试算。保留规则证据，实际金额以可复核的计价逻辑计算。
-- 门店以 Windows 主机提供本地服务，局域网终端共享。正式技术方向是 TypeScript、React、Node.js、SQLite、Electron 与云端 PostgreSQL。现有原型为原生网页，尚未接入正式服务。
-- 以统一版本、模板和配置处理门店差异。详见[升级和审计设计](docs/product/store-operations.md)。终端采用按岗位定制的布局，销售库存仅追踪可售份数。
-- 与其他项目保持独立，仅使用虚构或获授权且脱敏的样本。仓库中不放客户交易明细、雇主源码或凭据。
+## 每次开始
 
-## 入口与验证
+读 [README](README.md)、[项目状态](docs/project-status.md)、[功能地图](docs/product/feature-map.md)及目标应用的 AGENTS.md。查阅 [ADR 0001](docs/decisions/0001-engineering-baseline.md)、[ADR 0002](docs/decisions/0002-domain-and-delivery.md)和相关[规格](docs/specs/m1.md)。产品计划、已采纳决策、演示假设和可运行能力分开表述。
 
-- 工程方向以 [ADR 0001](docs/decisions/0001-engineering-baseline.md) 为准。按需查阅[领域模型与代码组织讨论稿](docs/architecture/domain-model.md)和[AI 协作开发规范](docs/development/ai-workflow.md)。变更交易代码时写明受影响的业务规则、失败及重试行为、实际测试结果。尚未配置的 CI 或未执行的硬件验证不能计作通过。
-
-- 浏览器打开 `prototypes/terminal/index.html`，无需构建。按[试用指南](docs/product/terminal-interaction.md)验证堂食、打包、电话和取餐。
-- 从仓库根目录运行 `node prototypes/terminal/smoke.cjs`。依赖 Edge 和 Playwright Core，后者可使用 `PLAYWRIGHT_CORE` 指向本地模块。测试覆盖模拟交易和视口检查。
-- 调整工作流时，区分产品决定、暂定假设和实际已实现能力。优先让原型、对应指南与测试保持一致。
-- [订单中心](docs/product/order-center.md)与[支付原型](docs/product/payments.md)可演示接单异常、分摊和刷卡结果待查。[厨房与出餐](docs/product/kitchen.md)和[营业管理](docs/product/operations.md)为独立离线原型，分别运行 `node prototypes/kitchen/smoke.cjs` 和 `node prototypes/operations/smoke.cjs`。命名偏好与同名初筛详见[品牌候选](docs/product/brand-shortlist.md)。
+- 先核对 Git 根目录、分支、状态、worktree list 和近期提交。只在当前 Orca 工作树开发，用相对路径和本树数据库、端口及产物。禁止干扰其他会话。沿用当前短期分支，提交前审查差异。没有授权不推送、不合并、不改其他分支、不重写历史。
+- 按[协作流程](docs/development/ai-workflow.md)先写验收和故障测试。使用严格 TypeScript、ESM、pnpm 和单锁文件，业务模块优先。改共享契约时检查所有调用端。规则或架构变化同步更新规格、状态和必要 ADR。
+- Windows Store Core 是本地唯一写入方。HTTP 查询和命令为准，WebSocket 仅提示刷新。金额用整数最小单位，业务日按门店时区冻结。不得依赖云端或 AI 裁决交易。
+- 命令先识别原成功结果，再验版本。同号异参拒绝。业务变化、成功审计、持久任务和回执同事务，失败另记。外设和网络留在事务外，未知结果先核对。
+- 运行 `pnpm check`，专项命令见[开发指南](docs/development/local.md)。报告实际通过和未测范围，尤其是硬件、CI、迁移与重试。离线原型独立，调整时同步原型、对应产品指南和 smoke 测试。
