@@ -2,7 +2,7 @@
 
 2026-12-27 · [整体架构](system-design.md) · [项目入口](../../README.md)
 
-具体技术选型 Q1–Q9 已确认，见[ADR 0001](../decisions/0001-engineering-baseline.md)。试验版本用于复现，正式工程尚未初始化。
+具体技术选型 Q1–Q9 已确认，见[ADR 0001](../decisions/0001-engineering-baseline.md)。以下试验版本保留用于复现。正式工程采用 [领域与交付决策](../decisions/0002-domain-and-delivery.md)，另设 domain-primitives。
 
 ## 技术组合
 

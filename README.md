@@ -6,7 +6,7 @@
 
 **[整体技术架构讨论稿](docs/architecture/system-design.md)** · 门店与云端分工、数据归属、并发交易、断网与恢复演练。
 
-本地产品规划与交互原型仓库。DineHalo 为暂定品牌，DineMetro 为备选。`restaurant-pos` 为工作目录名，松庭小馆为演示餐厅。
+DineHalo 进入工程开发阶段。松庭小馆为虚构演示餐厅。见 [M1 业务规格](docs/specs/m1.md)。
 
 **[打开松庭 AI 点餐原型](prototypes/online/index.html)** · [三套交互试用指南](docs/product/online-interaction.md) · [离线单文件版](prototypes/online/DineHalo.html)
 
