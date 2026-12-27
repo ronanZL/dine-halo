@@ -22,6 +22,31 @@ const base = () => ({ commandId: randomUUID(), terminal: 'POS-01' })
 const post = async (payload: Command) =>
   (await app.inject({ method: 'POST', url: '/api/commands', payload })).json<Result>()
 const state = async () => (await app.inject('/api/state')).json<State>()
+it('rolls back all DDL if migration version registration fails and retries on startup', async () => {
+  const dbPath = file + '.fault.sqlite'
+  const probe = new Database(dbPath)
+  probe.exec(`CREATE TABLE kysely_migration(name TEXT PRIMARY KEY, timestamp TEXT NOT NULL);
+ CREATE TRIGGER fault BEFORE INSERT ON kysely_migration BEGIN SELECT RAISE(ABORT,'version fault'); END`)
+  probe.close()
+  await expect(createServer({ dbPath })).rejects.toThrow()
+  const check = new Database(dbPath)
+  try {
+    expect(
+      check
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'kysely_%'")
+        .all(),
+    ).toEqual([])
+    check.exec('DROP TRIGGER fault')
+  } finally {
+    check.close()
+  }
+  const recovered = await createServer({ dbPath })
+  try {
+    expect((await recovered.inject('/api/state')).json<State>().orders).toEqual([])
+  } finally {
+    await recovered.close()
+  }
+})
 async function ok(c: Command) {
   const r = await post(c)
   if (!r.ok) throw Error(r.error.code)

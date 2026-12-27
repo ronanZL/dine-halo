@@ -16,17 +16,23 @@ export async function initialize(path: string) {
     const db = new Kysely<Schema>({ dialect: new SqliteDialect({ database: sqlite }) })
     const migrator = new Migrator({
       db,
+      disableTransactions: true,
       provider: {
         async getMigrations() {
           return { '001_local': local }
         },
       },
     })
+    // The SQLite adapter does not wrap DDL. Own the single connection until
+    // both the schema changes and Kysely's migration record are durable.
+    sqlite.exec('BEGIN IMMEDIATE')
     const { error } = await migrator.migrateToLatest()
     if (error) throw error
+    sqlite.exec('COMMIT')
     await db.transaction().execute(seedDemo)
     return db
   } catch (error) {
+    if (sqlite.inTransaction) sqlite.exec('ROLLBACK')
     sqlite.close()
     throw error
   }

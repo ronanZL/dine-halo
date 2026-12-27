@@ -46,6 +46,8 @@ better-sqlite3 13.2.0 随包提供 Windows x64 预编译件。工作区跳过 pn
 
 首次只有 001_local。后续发布先停写并做一致性备份，验证空库、上一版本带数据升级、失败中断、重复启动和历史金额。禁止直接复制开放写入的 WAL 主文件作备份。升级失败先停写，核对迁移状态并用副本验证恢复。新交易产生后禁止回滚覆盖，需单独补偿或前向修复。M1 没有自动备份和降级工具。
 
+Windows 开发监听限于 Store Core 的 src，避免依赖变化打断首次初始化。数据库启动在同一 SQLite 连接用 BEGIN IMMEDIATE 包住整个 Migrator 调用，确保建表和版本登记一起提交。不能在迁移内部另开事务或执行要求事务外运行的指令。即使进程退出，未提交的结构变化也应丢弃。回归测试在版本登记处注入失败，验证没有残留业务表且可再次启动。
+
 ## 历史交互原型
 
 浏览器直接打开 prototypes/terminal/index.html，按[原型指南](../product/terminal-interaction.md)试用。根目录运行 `node prototypes/terminal/smoke.cjs`，厨房和营业管理对应 `node prototypes/kitchen/smoke.cjs`、`node prototypes/operations/smoke.cjs`。使用 Edge 与 Playwright Core，必要时用 PLAYWRIGHT_CORE 指向本地模块。原型不接入 Store Core，刷新重置。
