@@ -1,0 +1,11 @@
+docs
+prototypes
+work
+*.md
+pnpm-lock.yaml
+.tools
+.local
+**/dist
+test-results
+playwright-report
+coverage

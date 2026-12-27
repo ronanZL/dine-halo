@@ -9,3 +9,7 @@ test-results/
 !.env.example
 .DS_Store
 Thumbs.db
+.tools/
+.local/
+*.sqlite*
+*.tsbuildinfo

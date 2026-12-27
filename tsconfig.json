@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
+  },
+  "include": [
+    "apps/*/src",
+    "apps/*/test",
+    "apps/*/*.ts",
+    "packages/*/src",
+    "packages/*/test",
+    "tooling/**/*.ts",
+    "*.ts"
+  ]
+}

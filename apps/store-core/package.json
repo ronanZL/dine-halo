@@ -1,0 +1,24 @@
+{
+  "name": "@dinehalo/store-core",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dinehalo/contracts": "workspace:*",
+    "@dinehalo/domain-primitives": "workspace:*",
+    "@dinehalo/pricing": "workspace:*",
+    "fastify": "5.12.10",
+    "@fastify/websocket": "11.3.8",
+    "better-sqlite3": "13.2.0",
+    "kysely": "0.29.10"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/ws": "8.18.2"
+  }
+}
