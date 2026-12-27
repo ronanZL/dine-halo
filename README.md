@@ -1,6 +1,6 @@
 # DineHalo · 北美中餐 POS
 
-面向北美中餐馆的本地优先收银系统。当前 [M1](docs/specs/m1.md) 在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。入口见[项目状态](docs/project-status.md)、[路线图](docs/roadmap.md)、[开发指南](docs/development/local.md)。
+面向北美中餐馆的本地优先收银系统。[M1](docs/specs/m1.md) 已在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。下一步是 [M2 堂食改菜与分批送厨](docs/specs/m2.md)。入口见[项目状态](docs/project-status.md)、[研发里程碑与首店验收](docs/roadmap.md)、[开发指南](docs/development/local.md)。
 
 [项目术语表](docs/architecture/system-design.md#项目术语) · [客户安装与后台进程规划](docs/product/store-operations.md#客户安装与运行)
 

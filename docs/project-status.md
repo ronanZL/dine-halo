@@ -1,6 +1,6 @@
 # DineHalo 项目状态
 
-2026-12-27 · M1 Local Transaction Core 已通过 Windows x64 本机开发验收。当前处于评审与下一里程碑准备阶段。未进入真实门店试点。
+2026-12-27 · M1 Local Transaction Core 已通过 Windows x64 本机开发验收。项目负责人初步试用后未反馈阻塞问题。下一步评审 [M2 堂食改菜与分批送厨验收草案](specs/m2.md)。尚未进入真实门店试点。
 
 ## 直接恢复
 
