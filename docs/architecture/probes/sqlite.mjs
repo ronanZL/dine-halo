@@ -1,0 +1,34 @@
+import Fastify from 'fastify';
+import { Type } from 'typebox';
+import { Kysely, SqliteDialect } from 'kysely';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+const native = process.argv.includes('--native');
+const Driver = native ? DatabaseSync : (await import('better-sqlite3')).default;
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+const folder=mkdtempSync(join(tmpdir(),'dh-sqlite-'));
+console.log(folder);
+const conn=new Driver(join(folder,'probe.sqlite'));
+conn.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE orders(id text primary key,amount integer);");
+console.log(process.version,conn.prepare("select sqlite_version() v").get());
+const db=new Kysely({dialect:new SqliteDialect({database:conn})});
+const app=Fastify();
+app.post('/test',{schema:{body:Type.Object({id:Type.String(), amount:Type.Integer({minimum:1})})}}, async req=>{
+return db.transaction().execute(async t=>{
+ const r=await t.insertInto('orders').values(req.body).onConflict(c=>c.column('id').doNothing()).executeTakeFirst();
+ if(req.body.id==='abort')throw Error('rollback');
+ return {inserted:Number(r.numInsertedOrUpdatedRows)};
+});
+});
+const run=(id,amount=2740)=>app.inject({method:'POST',url:'/test',payload:{id,amount}});
+assert.equal((await run('bad',-1)).statusCode,400);
+assert.equal((await run('abort')).statusCode,500);
+const out=await Promise.all(Array.from({length:12},()=>run('a')));
+console.log(out[0].body);
+assert(out.every(x=>x.statusCode===200));
+assert.equal(out.filter(x=>x.json().inserted===1).length,1);
+const rows=await db.selectFrom('orders').selectAll().execute();
+assert.equal(rows.length,1);assert.equal(rows[0].amount,2740);
+console.log('PASS',rows);await app.close();await db.destroy();

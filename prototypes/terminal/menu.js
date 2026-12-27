@@ -1,0 +1,65 @@
+'use strict';
+// Prices in cents. Entirely fictional test menu.
+const menu = [
+  ['C12', '左宗鸡午餐', 'General Tso’s Lunch', 1295, '午餐', '套餐'],
+  ['D18', '左宗鸡', 'General Tso’s Chicken', 1695, '热菜', '招牌'],
+  ['R01', '扬州炒饭', 'House Fried Rice', 1395, '饭面'],
+  ['D06', '宫保鸡丁', 'Kung Pao Chicken', 1595, '热菜', '辣'],
+  ['S01', '酸辣汤', 'Hot & Sour Soup', 495, '汤羹'],
+  ['A01', '春卷', 'Spring Roll', 325, '小吃'],
+  ['D12', '西兰花牛肉', 'Beef & Broccoli', 1795, '热菜'],
+  ['R03', '鸡肉捞面', 'Chicken Lo Mein', 1295, '饭面'],
+  ['C08', '芝麻鸡午餐', 'Sesame Chicken Lunch', 1250, '午餐', '套餐'],
+  ['A05', '鲜肉锅贴', 'Pork Potstickers', 895, '小吃'],
+  ['D09', '麻婆豆腐', 'Mapo Tofu', 1450, '热菜', '辣'],
+  ['B01', '茉莉花茶', 'Jasmine Tea', 350, '饮品'],
+  ['C10', '牛肉午餐', 'Beef Lunch', 1350, '午餐', '套餐'],
+  ['D15', '椒盐大虾', 'Salt & Pepper Shrimp', 2195, '热菜'],
+  ['S02', '蛋花汤', 'Egg Drop Soup', 395, '汤羹'],
+  ['R05', '干炒牛河', 'Beef Chow Fun', 1595, '饭面'],
+  ['A02', '蟹角', 'Crab Rangoon', 795, '小吃'],
+  ['B02', '冰柠檬茶', 'Iced Lemon Tea', 425, '饮品'],
+  ['S03', '云吞汤', 'Wonton Soup', 595, '汤羹'],
+  ['R02', '白饭', 'Steamed Rice', 250, '饭面'],
+  ['D04', '鱼香茄子', 'Garlic Eggplant', 1495, '热菜'],
+  ['C09', '虾仁午餐', 'Shrimp Lunch', 1395, '午餐', '套餐'],
+  ['B03', '可乐', 'Coke', 275, '饮品'],
+  ['A04', '葱油饼', 'Scallion Pancake', 695, '小吃'],
+].map(([code, cn, en, price, cat, tag]) => ({ code, cn, en, price, cat, tag }));
+const dish = (code) => menu.find((m) => m.code === code);
+const rice = { 白饭: 0, 炒饭: 150, 捞面: 200 };
+const people = [
+  { name: 'Anna Chen', phone: '2125550138', last: ['C12', 'A05', 'S02'], note: '左宗鸡免葱，酱另放' },
+  { name: 'David Lin', phone: '2125550166', last: ['R03', 'D06', 'B02'], note: '宫保鸡丁少辣' },
+];
+const paths = {
+  logo: 'M3 11h18c-1 6-5 8-9 8s-8-2-9-8ZM8 21h8M8 8c-2-2 3-3 1-5M13 8c-2-2 3-4 1-6M17 8c-1-1 2-2 1-4',
+  floor: 'M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z',
+  fast: 'M14 2 4 14h7l-1 8 10-13h-7z',
+  phone: 'M5 3h4l2 5-3 2q2 4 6 6l2-3 5 2v4q0 3-5 2Q5 18 3 7q-1-4 2-4z',
+  receipt: 'M5 3l3 1 4-1 4 1 3-1v18l-3-1-4 1-4-1-3 1zM9 9h6m-6 4h6m-6 4h3',
+  tune: 'M3 7h8m4 0h6M3 17h3m4 0h11M11 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  reset: 'M4 10a8 8 0 1 1 1 7M4 4v6h6',
+  people: 'M5 9a3 3 0 1 0 6 0 3 3 0 0 0-6 0M2 19v-1a6 5 0 0 1 12 0v1M15 6a3 3 0 0 1 0 6m2 2q5 0 5 5',
+  plus: 'M5 12h14M12 5v14',
+  minus: 'M5 12h14',
+  close: 'M6 6l12 12M6 18 18 6',
+  back: 'm10 5-7 7 7 7M4 12h17',
+  right: 'm9 6 6 6-6 6',
+  search: 'M3 10a7 7 0 1 0 14 0 7 7 0 0 0-14 0m12 5 6 6',
+  check: 'm4 12 5 5 11-11',
+  more: 'M5 11v2m7-2v2m7-2v2',
+  clock: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2',
+  seats: 'M3 6h18v4H3zM6 10l-1 10m13-10 1 10M6 14h12',
+  split: 'M12 20v-6Q12 9 4 6m0 0 1 5M4 6l5-1m3 10q0-6 8-9m0 0-1 5m1-5-5-1',
+  send: 'M3 10 21 3l-7 18-3-8-8-3Zm8 3L21 3',
+  star: 'M12 3l2.3 6 6.7.5-5 4.2 1.5 6.3L12 16.5 6.5 20 8 13.7 3 9.5 9.7 9z',
+  ai: 'M10 4Q10 12 2 13 10 13 10 22 11 13 19 13 11 12 10 4ZM19 2v6m-3-3h6',
+  edit: 'm4 16 12-12 4 4-12 12-5 1zM13 7l4 4',
+  card: 'M2 5h20v14H2zM2 10h20M6 15h4',
+  cash: 'M2 5h20v14H2zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M5 12h.2m13 0h.2',
+  bag: 'M4 8h16l1 13H3zM8 10V6a4 4 0 1 1 8 0v4',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+};
+const icon = (name, size = 20) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;

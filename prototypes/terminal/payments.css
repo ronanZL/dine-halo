@@ -1,0 +1,74 @@
+.reader,
+.targets > div {
+  padding: 12px;
+  color: #155a4d;
+  background: #e7f4ee;
+  border-radius: 12px;
+}
+.reader {
+  margin: 10px 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.reader small {
+  margin-left: auto;
+}
+#amtError {
+  color: #ad3c29;
+  margin: 6px 0 12px;
+}
+.targets {
+  position: sticky;
+  top: -12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(87px, 1fr));
+  gap: 6px;
+  background: white;
+  padding: 8px 0;
+}
+.targets b {
+  display: block;
+  font-size: 17px;
+}
+.splitrow,
+.txline {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.splitrow {
+  cursor: grab;
+}
+.splitrow .chips {
+  margin-top: 8px;
+}
+.txline {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.txline > div {
+  flex: 1;
+  min-width: 120px;
+}
+#modal footer {
+  flex-wrap: wrap;
+}
+@media (max-width: 500px) {
+  .targets {
+    grid-template-columns: repeat(4, 1fr);
+    position: static;
+  }
+  .targets > div {
+    padding: 6px;
+  }
+  .targets b {
+    font-size: 13px;
+  }
+  .splitrow .chips button {
+    padding: 6px 9px;
+  }
+}
