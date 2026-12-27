@@ -34,6 +34,7 @@ export const CommandSchema = T.Union([
     strict,
   ),
   T.Object({ ...order, kind: T.Literal('send') }, strict),
+  T.Object({ ...order, kind: T.Literal('cancelEmpty') }, strict),
   T.Object(
     {
       ...order,
@@ -46,7 +47,14 @@ export const CommandSchema = T.Union([
 ])
 export type Command = Static<typeof CommandSchema>
 export type Action = Command['kind']
-export type Receipt = { entityId: string; change?: number; version?: number }
+export type Receipt = {
+  entityId: string
+  change?: number
+  version?: number
+  portionId?: PortionId
+  paymentId?: PaymentId
+  checkId?: CheckId
+}
 export const messages = {
   INVALID: '请求格式错误',
   DAY_OPEN: '已有营业日',
@@ -97,7 +105,7 @@ export type OrderView = {
   sessionId: DiningSessionId
   tableId: TableId
   version: Version
-  status: 'draft' | 'sent' | 'paid'
+  status: 'draft' | 'sent' | 'paid' | 'cancelled'
   created: string
   total: number
   portions: (PriceSnapshot & { id: PortionId; itemId: OrderItemId })[]

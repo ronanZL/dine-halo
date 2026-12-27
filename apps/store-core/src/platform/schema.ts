@@ -1,0 +1,76 @@
+import type { Generated, Kysely, Transaction } from 'kysely'
+import type {
+  BusinessDate,
+  BusinessDayId,
+  TableId,
+  OrderId,
+  OrderItemId,
+  PortionId,
+  CheckId,
+  PaymentId,
+  TaskId,
+  StoreId,
+  DiningSessionId,
+  Version,
+} from '@dinehalo/domain-primitives'
+import type { Action } from '@dinehalo/contracts'
+export interface Schema {
+  stores: { id: StoreId; zh: string; en: string; zone: string; cutoff: number; tax_bps: number }
+  tables: { id: TableId; seats: number }
+  menu: { code: string; offer: string }
+  days: {
+    id: BusinessDayId
+    date: BusinessDate
+    opened: string
+    closed: string | null
+    report: string | null
+  }
+  sessions: { id: DiningSessionId; day_id: BusinessDayId; started: string; completed: string | null }
+  assignments: { session_id: DiningSessionId; table_id: TableId; released: string | null }
+  orders: {
+    id: OrderId
+    session_id: DiningSessionId
+    version: Version
+    status: 'draft' | 'sent' | 'paid' | 'cancelled'
+    created: string
+  }
+  items: { id: OrderItemId; order_id: OrderId; code: string }
+  portions: { id: PortionId; item_id: OrderItemId; snapshot: string; total: number; tax: number }
+  tasks: {
+    id: TaskId
+    order_id: OrderId
+    portion_id: PortionId
+    command_id: string
+    created: string
+    status: 'pending'
+  }
+  checks: { id: CheckId; order_id: OrderId; due: number; status: 'open' | 'paid' }
+  payments: {
+    id: PaymentId
+    check_id: CheckId
+    method: 'cash'
+    tendered: number
+    paid: number
+    change: number
+    at: string
+  }
+  commands: { id: string; fingerprint: string; result: string | null }
+  audit: {
+    seq: Generated<number>
+    at: string
+    day_id: BusinessDayId | null
+    entity_id: string
+    actor: string
+    terminal: string
+    kind: Action
+    command_id: string
+    request_id: string
+    outcome: 'success' | 'failure'
+    detail: string
+  }
+}
+export type DB = Kysely<Schema>
+export type Tx = Transaction<Schema>
+export function newId<T extends string>(): T {
+  return crypto.randomUUID() as unknown as T
+}
