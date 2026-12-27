@@ -2,6 +2,10 @@
 
 2026-12-27 · M1 Local Transaction Core 已通过 Windows x64 本机开发验收。项目负责人初步试用后未反馈阻塞问题。[M2.1–M2.6](development/m2-plan.md) 已通过本机开发验收，待项目负责人试用确认。尚未进入真实门店试点。
 
+## 已认可的增强方向
+
+2026-12-27 · [Chowbus 调研与分阶段验收](product/chowbus-research.md)已纳入[路线图](roadmap.md)。M2 增强先区分本批取消勾选和跨终端暂缓送厨，M3 优先验证套餐选项限制、停售与余量、恢复条件及变更影响范围。这些新增场景尚待实现和验收，不计入既有 M2 的 16 个场景。
+
 ## 直接恢复
 
 在当前 Orca 工作树根用 PowerShell 执行 `. .\tooling\activate.ps1`、`pnpm install --frozen-lockfile`、`pnpm dev`。打开终端输出的 Local 地址，默认 http://127.0.0.1:5173 ，本树端口可由 .env 覆盖。详细端口、演示库、环境与异常恢复见 [README](../README.md) 和 [开发指南](development/local.md)。产品方向见[功能地图](product/feature-map.md)，工程约束见 [ADR 0001](decisions/0001-engineering-baseline.md) 与 [ADR 0002](decisions/0002-domain-and-delivery.md)。

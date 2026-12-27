@@ -78,6 +78,8 @@ pnpm check
 
 ## 设计资料与离线原型
 
+[Chowbus 调研与 DineHalo 分阶段验收](docs/product/chowbus-research.md)记录已认可的增强方向、优先级与故障场景。现有版本能力见[项目状态](docs/project-status.md)。
+
 [已确认的工程基线](docs/decisions/0001-engineering-baseline.md) · [领域模型与代码组织](docs/architecture/domain-model.md) · [AI 协作开发规范](docs/development/ai-workflow.md)
 
 [具体技术选型与 Windows 兼容性试验](docs/architecture/tech-stack.md)
