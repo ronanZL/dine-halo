@@ -4,6 +4,10 @@
 
 ## 工作树与启动
 
+[项目术语](../architecture/system-design.md#项目术语)中的门店主机是物理设备。M1 在同一台开发电脑上运行门店核心服务和浏览器收银终端。[客户安装与运行](../product/store-operations.md#客户安装与运行)另述 Windows 服务和 Electron 的交付规划。
+
+`pnpm dev` 先构建共享包，再并行启动两个开发任务。Store Core 由 Node.js 监听源码变化并运行，默认监听 4310。Vite 在 5173 提供收银终端页面，将 HTTP 和 WebSocket 的 `/api` 请求代理给 Store Core。浏览器执行 React。pnpm、源码监听器和 Vite 都属于开发工具。数据库 Worker 在 Store Core 进程内运行，无单独的 SQLite 服务。
+
 每个会话开始在当前目录核对以下结果。核对主仓库归属时可再用 `git rev-parse --git-common-dir`。Orca 分支可能带用户名。发现错误项目或主工作树时停止写入。一个会话沿用一个短期功能分支。
 
 ```powershell
@@ -27,17 +31,17 @@ better-sqlite3 13.2.0 随包提供 Windows x64 预编译件。工作区跳过 pn
 
 | 资源 | 隔离与排错 |
 | --- | --- |
-| 默认开发 | .local/dev/store.sqlite，.local/dev/logs/store.log。主机与网页分别使用 STORE_PORT、POS_PORT，启动时校验，环境变量优先于根 .env |
+| 默认开发 | .local/dev/store.sqlite，.local/dev/logs/store.log。Store Core 与 Vite 分别使用 STORE_PORT、POS_PORT，启动时校验，环境变量优先于根 .env |
 | 独立演示 | DINEHALO_ENV=demo 使用 .local/demo 和独立 logs 子目录。停服执行 pnpm demo:reset 会为下次启动选择新文件，旧文件保留。请换独立端口或新标签页，避免沿用旧的未决命令 |
 | 自动化 | .local/test 每个用例独立目录，HTTP 测试用 inject 或端口 0。Playwright 由系统选择回环端口，截图与失败跟踪在 test-results |
-| 端口占用 | 修改本会话两个端口，保持 Vite 代理和主机一致。不得直接终止占用端口的其他服务 |
+| 端口占用 | 修改本会话两个端口，保持 Vite 代理目标与 Store Core 端口一致。不得直接终止占用端口的其他服务 |
 
 ## 代码路径与验收
 
 - `pnpm typecheck` 校验两端及测试，`pnpm lint` 检查应用、包和工具，`pnpm boundaries` 通过 TypeScript AST 检查源码导入方向。领域仅可依赖自身和基础类型，公共包不可反向导入应用。跨业务模块仅使用公开入口。复杂用例拆分 domain、use-cases、queries 和 infrastructure，简单模块按需建文件。
 - `pnpm format` / `pnpm format:check` 负责工程源码与配置，保留原型和历史文档的排版。依赖变更使用固定版本并检查锁文件。审查 `git diff --cached` 和 `git diff --cached --check`，小步本地提交，不提交运行数据。
-- `pnpm test` 先构建共享包，随后运行 Vitest。单独运行前先 `pnpm shared`，再用 `pnpm --filter @dinehalo/pricing test` 或 `pnpm --filter @dinehalo/store-core test`。Playwright 使用已安装的 Edge，`pnpm test:e2e` 先构建，再启动编译后的主机和 Vite preview。提交前在根执行 `pnpm check`。
-- `GET /api/health` 探测 Worker，`GET /api/state` 读取一致快照，`POST /api/commands` 接受 contracts 中的严格联合类型，`/api/events` 仅通知刷新。主机不返回数据库行。400 检查输入，409 按业务错误码核对状态，500 查看失败审计，503 或回执丢失须用原命令核对。命令 ID 同时关联终端和参数，重试保留全部字段。未经校验的格式错误只进入请求诊断。
+- `pnpm test` 先构建共享包，随后运行 Vitest。单独运行前先 `pnpm shared`，再用 `pnpm --filter @dinehalo/pricing test` 或 `pnpm --filter @dinehalo/store-core test`。Playwright 使用已安装的 Edge，`pnpm test:e2e` 先构建，再启动编译后的 Store Core和 Vite preview。提交前在根执行 `pnpm check`。
+- `GET /api/health` 探测 Worker，`GET /api/state` 读取一致快照，`POST /api/commands` 接受 contracts 中的严格联合类型，`/api/events` 仅通知刷新。Store Core 返回查询投影。400 检查输入，409 按业务错误码核对状态，500 查看失败审计，503 或回执丢失须用原命令核对。命令 ID 同时关联终端和参数，重试保留全部字段。未经校验的格式错误只进入请求诊断。
 - 新功能先查规则、明确成功和故障场景，再加测试与契约。交易测试用真实 SQLite，至少检验重试、同号异参、并发、部分写入与恢复。UI 跑真实链路，原型 smoke 不能替代正式验收。
 
 ## 迁移与恢复

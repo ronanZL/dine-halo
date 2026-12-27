@@ -28,7 +28,7 @@
 
 | 路径与行号 | 观察 | 对 DineHalo 的影响 |
 | --- | --- | --- |
-| `service/system/SystemDateService.java:258–295,316–331,363–373` | 基于餐厅营业时间确定订单日期，另有时区转换。部分区间按固定 24 小时计算结束边界 | 验证夏令时切换与主机时区不一致的门店。以门店时区分别求相邻日期的切日边界，使用左闭右开区间 |
+| `service/system/SystemDateService.java:258–295,316–331,363–373` | 基于餐厅营业时间确定订单日期，另有时区转换。部分区间按固定 24 小时计算结束边界 | 验证夏令时切换，以及门店主机系统时区与门店营业时区不一致的情况。以门店时区分别求相邻日期的切日边界，使用左闭右开区间 |
 | `ws/impl/KPosPortImpl.java:9620–9636`、`service/store/OpenCloseSessionService.java:43–121` | 开关店会话保存操作者和时间，拒绝重复关闭，更新签到人数 | 门店会话、营业日期、考勤、钱箱会话、员工结账与支付批次分别关联。会话结束本身不能证明账款已平 |
 | `service/management/CashRegisterService.java:438–493,498–578,593–595` | 查最近钱箱活动，向前选取 72 小时，检查占用及签退员工。前台应交额扣掉留存基数，保存时加回。保存差额原因 | 用明确的未关闭会话编号定位。长时间断电后仍能找回原责任人。实点全额、留存和应交分别显示，明确避免减两次 |
 | `service/payment/PaymentService.java:529,774`、`service/management/CashRegisterService.java:250,561–569`、`service/report/CashRegisterActivityReportService.java:91–105` | 支付与自定义收支可增量调整理论额，报表展示员工、设备、实点、预期与差额原因 | 采用追加流水，按业务动作去重，保留原始凭证。缓存余额可与逐笔重算结果核对 |

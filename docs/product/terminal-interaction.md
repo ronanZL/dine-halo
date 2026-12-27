@@ -1,4 +1,6 @@
-# POS 终端交互设计与试用指南
+# 收银终端交互设计与试用指南
+
+收银终端（POS Terminal）指员工使用的应用。主收银机、副收银机指运行应用的设备。见[项目术语表](../architecture/system-design.md#项目术语)。本文演示独立离线原型，正式工程的 M1 操作见 [README](../../README.md)。
 
 **v0.2** · [项目首页](../../README.md) · [功能地图](feature-map.md) · [打开离线原型](../../prototypes/terminal/index.html)
 
