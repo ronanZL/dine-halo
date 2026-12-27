@@ -1,10 +1,14 @@
 import Fastify from 'fastify'
 import websocket from '@fastify/websocket'
 import { randomUUID } from 'node:crypto'
-import { CommandSchema, type Command } from '@dinehalo/contracts'
+import { CommandSchema, type Command, type ApprovalMode } from '@dinehalo/contracts'
 import { connect } from './platform/client.ts'
 
-export async function createServer(config: { dbPath: string; logPath?: string }) {
+export async function createServer(config: {
+  dbPath: string
+  logPath?: string
+  approvalMode?: ApprovalMode
+}) {
   const app = Fastify({
     genReqId: () => randomUUID(),
     requestIdHeader: false,
@@ -12,7 +16,7 @@ export async function createServer(config: { dbPath: string; logPath?: string })
     logController: new Fastify.LogController({ disableRequestLogging: true }),
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
   })
-  const db = connect(config.dbPath)
+  const db = connect(config.dbPath, config.approvalMode)
   try {
     await db.call({ kind: 'health' })
   } catch (error) {

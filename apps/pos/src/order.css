@@ -51,7 +51,46 @@ details {
 .line .row {
   font-size: 16px;
 }
-.line > div:last-child {
+.seats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.seats button {
+  background: white;
+  border: 1px solid var(--line);
+  min-width: 58px;
+  padding: 0 12px;
+}
+.seats button[aria-pressed='true'] {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+}
+button.line {
+  width: 100%;
+  display: block;
+  text-align: left;
+  font-weight: 400;
+  border-radius: 0;
+}
+button.line:hover:enabled {
+  background: var(--wash);
+}
+.edit-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--green);
+  font-weight: 600;
+  gap: 6px;
+}
+.danger {
+  background: #a23720;
+  color: white;
+  padding: 0 18px;
+}
+.line .options {
+  display: block;
   color: #42655f;
   margin-top: 6px;
 }
@@ -101,4 +140,102 @@ details[open] summary:after {
   .dish {
     min-height: 196px;
   }
+}
+
+.order-panel {
+  gap: 12px;
+}
+.send-line {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+}
+.send-line label {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px dashed var(--line);
+}
+.send-line input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--green);
+}
+.batch-bar {
+  color: var(--green);
+  background: var(--pale);
+  padding: 0 12px;
+  border-radius: 9px;
+}
+.batch-bar button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.order-actions {
+  display: flex;
+  gap: 8px;
+}
+.order-actions button {
+  flex: 1;
+  padding: 0 6px;
+}
+.totals {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.totals b {
+  color: var(--green);
+  font-size: 18px;
+}
+.order-panel .line {
+  padding: 10px 0;
+}
+
+.review {
+  padding: 14px 16px;
+  background: var(--wash);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.approval {
+  margin: 12px 0 16px;
+}
+.approval label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.approval input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-weight: 400;
+}
+.approval input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--green);
+}
+.stock-decision {
+  border-top: 1px dashed var(--line);
+  margin-top: 10px;
+  padding-top: 12px;
+}
+.ticket {
+  border-left: 4px solid var(--green);
+  overflow-wrap: anywhere;
+}
+.ticket.void {
+  border-left-color: #a23720;
+}
+.ticket-note {
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.ticket-note + .ticket-note {
+  border-top: 1px dashed var(--line);
 }

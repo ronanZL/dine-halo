@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { BusinessDayId } from '@dinehalo/domain-primitives'
-import type { Command, Receipt, Result } from '@dinehalo/contracts'
+import type { Command, Receipt, Result, ApprovalMode } from '@dinehalo/contracts'
 import { Rejected, requireRule } from './errors.ts'
 import type { DB, Tx } from './schema.ts'
 import { dispatch } from '../dispatch.ts'
@@ -16,10 +16,24 @@ function audit(c: Command, requestId: string, at: string) {
     day_id: 'dayId' in c ? (c.dayId as BusinessDayId) : null,
   }
 }
-export async function execute(db: DB, c: Command, requestId: string): Promise<Result> {
-  // Wire input is flat except for choices, whose order is part of the request.
+export async function execute(
+  db: DB,
+  c: Command,
+  requestId: string,
+  mode: ApprovalMode,
+): Promise<Result> {
+  // Keep M1 key order and array order. Include every nested field in future commands.
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify(c, Object.keys(c).sort()))
+    .update(
+      JSON.stringify(c, (_, value: unknown) => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+        return Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((k) => [k, (value as Record<string, unknown>)[k]]),
+        )
+      }),
+    )
     .digest('hex')
   const at = new Date().toISOString()
   const event = audit(c, requestId, at)
@@ -40,21 +54,25 @@ export async function execute(db: DB, c: Command, requestId: string): Promise<Re
         .executeTakeFirstOrThrow()
       requireRule(prev.fingerprint === fingerprint, 'COMMAND_MISMATCH')
       if (prev.result) return JSON.parse(prev.result) as Receipt
-      const receipt = await dispatch(tx, c, at)
+      const { portionChange, orderTransition, ...receipt } = await dispatch(tx, c, at, mode)
       const detail = JSON.stringify({
         target,
-        transition: {
-          openDay: 'closed -> open',
-          closeDay: 'open -> closed',
-          seat: 'free -> occupied',
-          add: 'draft -> draft',
-          send: 'draft -> sent',
-          cash: 'sent -> paid, occupied -> free',
-          cancelEmpty: 'draft -> cancelled, occupied -> free',
-        }[c.kind],
+        transition:
+          orderTransition ??
+          (c.kind === 'openDay'
+            ? 'closed -> open'
+            : c.kind === 'closeDay'
+              ? 'open -> closed'
+              : 'free -> occupied'),
         tendered: c.kind === 'cash' ? c.tendered : undefined,
         item: c.kind === 'add' ? c.code : undefined,
         fromVersion: 'version' in c ? c.version : undefined,
+        seatNo: c.kind === 'add' ? (c.seatNo ?? null) : undefined,
+        ...portionChange,
+        ...('reason' in c ? { reason: c.reason?.trim() } : {}),
+        ...('approvedBy' in c ? { approvedBy: c.approvedBy } : {}),
+        ...(c.kind === 'cancelPortion' ? { restock: c.restock } : {}),
+        ...('portionId' in c || c.kind === 'cancelSent' ? { approvalMode: mode } : {}),
         ...receipt,
       })
       await tx
@@ -85,6 +103,13 @@ export async function execute(db: DB, c: Command, requestId: string): Promise<Re
         .values({ ...event, entity_id: target, detail: code, outcome: 'failure' })
         .execute()
     })
-    return { ok: false, error: { code, requestId } }
+    return {
+      ok: false,
+      error: {
+        code,
+        requestId,
+        ...(error instanceof Rejected && error.shortage ? { shortage: error.shortage } : {}),
+      },
+    }
   }
 }

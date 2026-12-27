@@ -1,44 +1,136 @@
+import { Approval } from './Approval.tsx'
 import { useState } from 'react'
-import { ArrowLeft, ChefHat, Banknote, Plus, Check } from 'lucide-react'
+import { ArrowLeft, ChefHat, Banknote, Plus, Pencil } from 'lucide-react'
 import type { OrderView, State } from '@dinehalo/contracts'
 import { price, type Offer } from '@dinehalo/pricing'
 import { money, Modal, useNav } from './ui.tsx'
 import type { Store } from './api.ts'
+import { Seats, Choices, PortionEditor, seatLabel } from './PortionEditor.tsx'
 type Props = { order: OrderView; state: State; api: Store; notify: (message: string) => void }
-export function Lines({ order }: { order: OrderView }) {
+export function Lines({
+  order,
+  edit,
+  showCancelled = false,
+  selection,
+  only,
+}: {
+  order: OrderView
+  edit?: (id: string) => void
+  showCancelled?: boolean
+  only?: string[]
+  selection?: { ids: string[]; toggle: (id: string) => void }
+}) {
   return (
     <>
-      {order.portions.map((line, i) => (
-        <div className="line" key={line.id}>
-          <div className="row">
-            <b>
-              {i + 1} · {line.zh}
-            </b>
-            <b>{money(line.total)}</b>
-          </div>
-          <small>{line.en}</small>
-          <div>{line.choices.map((o) => o.zh + (o.extra ? ' +' + money(o.extra) : '')).join(' · ')}</div>
-          {line.tax > 0 && <small>含税 {money(line.tax)}</small>}
-        </div>
-      ))}
+      {order.portions
+        .map((line, i) => ({ line, i }))
+        .sort((a, b) =>
+          selection ? Number(b.line.status === 'unsent') - Number(a.line.status === 'unsent') : 0,
+        )
+        .map(({ line, i }) => {
+          if (only && !only.includes(line.id)) return null
+          const cancelled = line.status === 'cancelled'
+          if (cancelled && !showCancelled) return null
+          const editable = edit && !cancelled && selection
+          const content = (
+            <>
+              <span className="row">
+                <b>
+                  {i + 1} · {line.zh}
+                </b>
+                <b className={cancelled ? 'line-through' : ''}>{money(line.total)}</b>
+              </span>
+              <small>{line.en}</small>
+              <span className="options">
+                {line.choices.map((o) => o.zh + (o.extra ? ' +' + money(o.extra) : '')).join(' · ')}
+              </span>
+              {line.tax > 0 && <small>含税 {money(line.tax)}</small>}
+              <span className="row mt-2">
+                <span className="badge">{seatLabel(line.seatNo)}</span>
+                {editable ? (
+                  <span className="edit-link">
+                    <Pencil size={15} />
+                    {line.status === 'sent' ? '已送厨 · 改退' : '编辑'}
+                  </span>
+                ) : (
+                  <small>{cancelled ? '已撤销' : line.status === 'sent' ? '已送厨' : '未送厨'}</small>
+                )}
+              </span>
+            </>
+          )
+          return editable ? (
+            <div className={line.status === 'unsent' ? 'send-line' : ''} key={line.id}>
+              {line.status === 'unsent' && (
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label={'送出第 ' + (i + 1) + ' 份'}
+                    checked={selection.ids.includes(line.id)}
+                    onChange={() => selection.toggle(line.id)}
+                  />
+                </label>
+              )}
+              <button
+                className="line"
+                aria-label={'编辑第 ' + (i + 1) + ' 份'}
+                onClick={() => edit?.(line.id)}
+              >
+                {content}
+              </button>
+            </div>
+          ) : (
+            <div key={line.id} className="line">
+              {content}
+            </div>
+          )
+        })}
     </>
   )
 }
 export function Order({ order, state, api, notify }: Props) {
   const [offer, setOffer] = useState<Offer>()
-  const [dialog, setDialog] = useState<'send' | 'cash'>()
+  const [seatNo, setSeat] = useState<number | null>(null)
+  const [editing, setEditing] = useState<{ portionId: string; version: number }>()
+  const [confirmation, setConfirmation] = useState<{
+    kind: 'send' | 'cash' | 'cancelDraft' | 'cancelSent'
+    ids?: string[]
+    version: number
+  }>()
+  const dialog = confirmation?.kind
+  const stale = confirmation && confirmation.version !== order.version
+  const seats = state.tables.find((t) => t.id === order.tableId)!.seats
+  const count = order.portions.filter((p) => p.status !== 'cancelled').length
   const [cash, setCash] = useState('')
   const go = useNav((s) => s.go)
-  const draft = order.status === 'draft'
+  const [excluded, setExcluded] = useState<string[]>([])
+  const unsent = order.portions.filter((p) => p.status === 'unsent')
+  const selected = unsent.filter((p) => !excluded.includes(p.id)).map((p) => p.id)
+  const toggle = (id: string) =>
+    setExcluded((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]))
+  const batch = order.portions.filter((p) => confirmation?.ids?.includes(p.id))
+  const stock = new Map(state.stock.map((s) => [s.code, s]))
+  const poolSizes = Map.groupBy(state.stock, (s) => s.poolId)
+  function availability(code: string) {
+    const item = stock.get(code)
+    if (!item) return '未配置'
+    if (!item.remaining) return '售罄'
+    const shared = (poolSizes.get(item.poolId)?.length ?? 0) > 1
+    return (shared ? '共享余 ' : '余 ') + item.remaining + ' 份'
+  }
+  const waiting = unsent.length > 0
+  const hasBill = !!order.check
   const ref = { dayId: order.dayId, orderId: order.id, version: order.version }
   const disabled = api.busy || api.offline || !!api.uncertain
   const [dollars = '0', fraction = ''] = cash.split('.')
   const tendered = Number(dollars) * 100 + Number(fraction.padEnd(2, '0'))
-  const due = order.check?.due ?? order.total
+  const due = order.check?.due ?? 0
+  const nextBatch =
+    state.tasks.reduce((n, task) => (task.orderId === order.id ? Math.max(n, task.batchNo) : n), 0) + 1
   async function add(item: Offer, choices: string[]) {
     const result = await api.submit({
       ...ref,
       kind: 'add',
+      seatNo,
       code: item.code,
       revision: item.revision,
       choices,
@@ -46,9 +138,21 @@ export function Order({ order, state, api, notify }: Props) {
     if (result) setOffer(undefined)
   }
   async function confirm() {
-    if (dialog === 'send') {
-      if (await api.submit({ ...ref, kind: 'send' })) setDialog(undefined)
-    } else if (order.check) {
+    if (stale) return
+    if (dialog === 'cancelDraft') {
+      if (await api.submit({ ...ref, kind: 'cancelDraft' })) {
+        notify(order.tableId + ' 未送订单已撤销')
+        go('floor')
+      }
+    } else if (dialog === 'send') {
+      if (
+        confirmation?.ids &&
+        (await api.submit({ ...ref, kind: 'send', portionIds: confirmation.ids }))
+      ) {
+        setConfirmation(undefined)
+        setExcluded([])
+      }
+    } else if (order.check && !waiting) {
       const result = await api.submit({ ...ref, kind: 'cash', checkId: order.check.id, tendered })
       if (result) {
         notify(order.tableId + ' 已结清 · 收到 ' + money(tendered) + ' · 找零 ' + money(result.change!))
@@ -65,18 +169,28 @@ export function Order({ order, state, api, notify }: Props) {
             桌台
           </button>
           <h1>{order.tableId} · 堂食</h1>
-          <span className="badge">{draft ? '点餐中' : '已送厨'}</span>
+          {hasBill ? (
+            <button className="secondary" onClick={() => go('kitchen')}>
+              <ChefHat size={18} />
+              查看厨房任务
+            </button>
+          ) : (
+            <span className="badge">点餐中</span>
+          )}
+        </div>
+        <div className="mt-5">
+          <Seats count={seats} value={seatNo} select={setSeat} />
         </div>
         <div className="area row">
           <span>全部菜品</span>
-          <small>{draft ? '套餐需先选配' : '本单已送厨，请核对账单'}</small>
+          <small>{hasBill ? '可继续加菜' : '套餐需先选配'} · 送厨时扣减余量</small>
         </div>
         <div className="menu">
           {state.menu.map((o) => (
             <button
               className="dish"
               key={o.code}
-              disabled={!draft}
+              disabled={!stock.get(o.code)?.remaining}
               onClick={() => {
                 api.clear()
                 if (o.groups.length) setOffer(o)
@@ -89,68 +203,122 @@ export function Order({ order, state, api, notify }: Props) {
               </span>
               <h3>{o.zh}</h3>
               <small>{o.en}</small>
-              <span className="mt-auto pt-3 text-lg">{money(o.base)}</span>
+              <span className="row w-full mt-auto pt-2">
+                <span className="text-lg">{money(o.base)}</span>
+                <small>{availability(o.code)}</small>
+              </span>
             </button>
           ))}
         </div>
-        {!draft && (
-          <button className="secondary mt-5" onClick={() => go('kitchen')}>
-            <ChefHat />
-            查看厨房任务
-          </button>
-        )}
       </section>
-      <aside>
+      <aside className="order-panel">
         <div className="row">
-          <h2>{draft ? '订单明细' : '结算账单'}</h2>
-          <small>共 {order.portions.length} 份</small>
+          <h2>订单明细</h2>
+          <small>
+            共 {count} 份 · 未送 {unsent.length}
+          </small>
         </div>
-        <div className="grow overflow-auto">
-          {!order.portions.length && (
+        {waiting && (
+          <div className="row batch-bar">
+            <b>本批选中 {selected.length} 份</b>
+            <button
+              onClick={() =>
+                setExcluded(selected.length === unsent.length ? unsent.map((p) => p.id) : [])
+              }
+            >
+              {selected.length === unsent.length ? '取消全选' : '全选未送'}
+            </button>
+          </div>
+        )}
+        <div className="grow min-h-0 overflow-auto">
+          {!count && (
             <>
-              <p className="muted py-6">从左侧选择菜品</p>
+              <p className="muted py-6">
+                {hasBill ? '已全部退菜，桌台保留。可继续点菜或经经理批准关桌。' : '从左侧选择菜品'}
+              </p>
               <button
                 className="secondary"
                 onClick={async () => {
+                  if (order.portions.length) {
+                    setConfirmation({
+                      kind: hasBill ? 'cancelSent' : 'cancelDraft',
+                      version: order.version,
+                    })
+                    return
+                  }
                   if (await api.submit({ ...ref, kind: 'cancelEmpty' })) {
                     notify(order.tableId + ' 空桌已撤销')
                     go('floor')
                   }
                 }}
               >
-                撤销空桌
+                {hasBill
+                  ? '撤销已送订单并关桌'
+                  : order.portions.length
+                    ? '撤销未送订单并关桌'
+                    : '撤销空桌'}
               </button>
             </>
           )}
-          <Lines order={order} />
+          <Lines
+            order={order}
+            selection={{ ids: selected, toggle }}
+            edit={(portionId) => {
+              api.clear()
+              setEditing({ portionId, version: order.version })
+            }}
+          />
         </div>
-        {!draft && <p className="badge">厨房任务已创建 · 待处理</p>}
-        <div className="row">
-          <strong>应收合计</strong>
-          <h1>{money(due)}</h1>
+        <div className="totals">
+          <div className="row">
+            <strong>预计总额</strong>
+            <h1>{money(order.total)}</h1>
+          </div>
+          <div className="row">
+            <span>正式应收</span>
+            <b>{money(due)}</b>
+          </div>
         </div>
-        <button
-          className="primary"
-          disabled={!order.portions.length}
-          onClick={() => {
-            api.clear()
-            setDialog(draft ? 'send' : 'cash')
-          }}
-        >
-          {draft ? (
-            <>
-              <ChefHat />
+        {waiting && hasBill && <small className="warning">未送菜品须先送厨或撤销才能结账</small>}
+        <div className="order-actions">
+          {(waiting || !hasBill) && (
+            <button
+              className="primary"
+              disabled={!selected.length}
+              onClick={() => {
+                api.clear()
+                setConfirmation({ kind: 'send', version: order.version, ids: selected })
+              }}
+            >
+              <ChefHat size={20} />
               提交厨房
-            </>
-          ) : (
-            <>
-              <Banknote />
-              现金结账
-            </>
+            </button>
           )}
-        </button>
+          {hasBill && (
+            <button
+              className={waiting ? 'secondary' : 'primary'}
+              disabled={waiting || !count || due <= 0}
+              onClick={() => {
+                api.clear()
+                setConfirmation({ kind: 'cash', version: order.version })
+              }}
+            >
+              <Banknote size={20} />
+              现金结账
+            </button>
+          )}
+        </div>
       </aside>
-      {offer && draft && (
+      {editing && (
+        <PortionEditor
+          order={order}
+          seats={seats}
+          {...editing}
+          api={api}
+          close={() => setEditing(undefined)}
+        />
+      )}
+      {offer && (
         <Options
           offer={offer}
           api={api}
@@ -159,16 +327,55 @@ export function Order({ order, state, api, notify }: Props) {
           close={() => setOffer(undefined)}
         />
       )}
-      {dialog && (
+      {dialog === 'cancelSent' && (
         <Modal
           api={api}
-          title={dialog === 'send' ? '确认送厨 · ' + order.tableId : '现金结账 · ' + order.tableId}
-          close={() => setDialog(undefined)}
+          title={'撤销已送订单 · ' + order.tableId}
+          close={() => setConfirmation(undefined)}
         >
-          {dialog === 'send' ? (
+          {stale && <div role="alert">订单已更新，请关闭后重新核对。</div>}
+          <Approval
+            mode={state.store.approvalMode}
+            action="关桌"
+            required
+            disabled={disabled || !!stale}
+            back={() => setConfirmation(undefined)}
+            submit={async (authorization) => {
+              if (await api.submit({ ...ref, kind: 'cancelSent', ...authorization })) {
+                notify(order.tableId + ' 已撤销订单并关桌')
+                go('floor')
+              }
+            }}
+          >
+            全部菜品已撤销。将关闭原账单并释放桌台，不产生收款或额外返还。
+          </Approval>
+        </Modal>
+      )}
+      {dialog && dialog !== 'cancelSent' && (
+        <Modal
+          api={api}
+          title={
+            dialog === 'cancelDraft'
+              ? '撤销未送订单 · ' + order.tableId
+              : dialog === 'send'
+                ? order.tableId + ' · 确认送厨 · 第 ' + nextBatch + ' 批'
+                : '现金结账 · ' + order.tableId
+          }
+          close={() => setConfirmation(undefined)}
+        >
+          {stale && !api.uncertain && !api.busy && (
+            <div role="alert">订单已更新，请关闭后重新核对。</div>
+          )}
+          {dialog === 'cancelDraft' ? (
+            <p className="py-6">全部菜品均已撤销。确认释放桌台并保留撤销记录？</p>
+          ) : dialog === 'send' ? (
             <div className="my-5">
-              <Lines order={order} />
-              <p className="muted mt-4">将创建 {order.portions.length} 个待处理任务，未连接打印机。</p>
+              <Lines order={order} only={batch.map((p) => p.id)} />
+              <div className="row mt-4">
+                <span>本批 {batch.length} 份</span>
+                <b>{money(batch.reduce((n, p) => n + p.total, 0))}</b>
+              </div>
+              <p className="muted mt-2">仅送出以上菜品，未连接打印机。</p>
             </div>
           ) : (
             <>
@@ -204,10 +411,14 @@ export function Order({ order, state, api, notify }: Props) {
           )}
           <button
             className="primary w-full"
-            disabled={disabled || (dialog === 'cash' ? tendered < due : draft === false)}
+            disabled={
+              disabled ||
+              stale ||
+              (dialog === 'cash' ? waiting || tendered < due : dialog === 'send' && !batch.length)
+            }
             onClick={() => void confirm()}
           >
-            {dialog === 'send' ? '确认提交' : '确认收款'}
+            {dialog === 'cancelDraft' ? '确认关桌' : dialog === 'send' ? '确认提交' : '确认收款'}
           </button>
         </Modal>
       )}
@@ -236,30 +447,7 @@ function Options({
   return (
     <Modal title={offer.code + ' · ' + offer.zh} api={api} close={close}>
       <small>{offer.en}</small>
-      {offer.groups.map((g) => (
-        <div className="my-6" key={g.id}>
-          <div className="row mb-3">
-            <h3>{g.zh}</h3>
-            <small>必选 1 项</small>
-          </div>
-          <div className="flex gap-3">
-            {g.options.map((o) => (
-              <button
-                className="choice"
-                aria-pressed={selected[g.id] === o.id}
-                key={o.id}
-                onClick={() => select({ ...selected, [g.id]: o.id })}
-              >
-                <span>
-                  {selected[g.id] === o.id && <Check className="inline" size={18} />} {o.zh}{' '}
-                  {o.extra ? '+' + money(o.extra) : ''}
-                </span>
-                <small>{o.en}</small>
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
+      <Choices offer={offer} selected={selected} select={select} />
       <button
         disabled={!ready || api.busy || api.offline || !!api.uncertain}
         className="primary w-full"

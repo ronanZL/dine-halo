@@ -36,24 +36,56 @@ const offers: Offer[] = [
   { code: 'T01', zh: '茉莉花茶', en: 'Jasmine Tea', base: 250, revision: 1, groups: [] },
 ]
 export async function seedDemo(tx: Tx) {
-  if (await tx.selectFrom('stores').select('id').executeTakeFirst()) return
-  await tx
-    .insertInto('stores')
-    .values({
-      id: 'pine' as StoreId,
-      zh: '松庭小馆',
-      en: 'Pine Garden',
-      zone: 'America/New_York',
-      cutoff: 4,
-      tax_bps: 0,
-    })
-    .execute()
-  await tx
-    .insertInto('tables')
-    .values([2, 2, 4, 4, 4, 6, 6, 8].map((seats, i) => ({ id: ('A0' + (i + 1)) as TableId, seats })))
-    .execute()
+  const store = await tx.selectFrom('stores').select('id').executeTakeFirst()
+  if (!store) {
+    await tx
+      .insertInto('stores')
+      .values({
+        id: 'pine' as StoreId,
+        zh: '松庭小馆',
+        en: 'Pine Garden',
+        zone: 'America/New_York',
+        cutoff: 4,
+        tax_bps: 0,
+      })
+      .execute()
+    await tx
+      .insertInto('tables')
+      .values([2, 2, 4, 4, 4, 6, 6, 8].map((seats, i) => ({ id: ('A0' + (i + 1)) as TableId, seats })))
+      .execute()
+    await tx
+      .insertInto('menu')
+      .values(offers.map((offer) => ({ code: offer.code, offer: JSON.stringify(offer) })))
+      .execute()
+  }
+  // One-time initialization for both new and upgraded Pine Garden demo stores.
+  if (
+    (store && store.id !== 'pine') ||
+    (await tx.selectFrom('stock_pools').select('id').executeTakeFirst())
+  )
+    return
+  const single: Offer = {
+    code: 'D12',
+    zh: '左宗鸡单点',
+    en: "General Tso's Chicken",
+    base: 1495,
+    revision: 1,
+    groups: [],
+  }
   await tx
     .insertInto('menu')
-    .values(offers.map((offer) => ({ code: offer.code, offer: JSON.stringify(offer) })))
+    .values({ code: single.code, offer: JSON.stringify(single) })
+    .onConflict((oc) => oc.column('code').doNothing())
     .execute()
+  const menu = await tx.selectFrom('menu').select('code').execute()
+  const links = menu.map(({ code }) => ({
+    code,
+    pool_id: code === 'C12' || code === 'D12' ? 'general-tso' : code,
+  }))
+  const pools = [...new Set(links.map((l) => l.pool_id))]
+  await tx
+    .insertInto('stock_pools')
+    .values(pools.map((id) => ({ id, remaining: 20 })))
+    .execute()
+  await tx.insertInto('stock_links').values(links).execute()
 }

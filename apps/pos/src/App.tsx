@@ -124,7 +124,7 @@ export function App() {
         >
           {page === 'floor' ? (
             order ? (
-              <Order order={order} state={state} api={api} notify={setNotice} />
+              <Order key={order.id} order={order} state={state} api={api} notify={setNotice} />
             ) : (
               <Floor state={state} api={api} clear={() => setNotice('')} />
             )
@@ -144,9 +144,9 @@ function Floor({ api, state, clear }: { api: Store; state: State; clear: () => v
   const live = state.orders.filter(activeOrder)
   const paid = state.orders.filter((o) => o.dayId === day?.id && o.payment)
   const free = state.tables.length - live.length
-  const pending = state.tasks.filter((t) =>
-    state.orders.some((o) => o.id === t.orderId && o.dayId === day?.id),
-  )
+  const today = new Set(state.orders.filter((o) => o.dayId === day?.id).map((o) => o.id))
+  const tasks = new Set(state.tasks.filter((t) => today.has(t.orderId)).map((t) => t.id))
+  const pending = tasks.size + state.tickets.filter((t) => tasks.has(t.taskId)).length
   async function seat() {
     if (!day) return
     const result = await api.submit({ kind: 'seat', tableId: table, dayId: day.id })
@@ -194,7 +194,8 @@ function Floor({ api, state, clear }: { api: Store; state: State; clear: () => v
                 {current ? (
                   <>
                     <b className="text-xl">{money(current.total)}</b>
-                    <span>{current.status === 'draft' ? '点餐中' : '已送厨 · 待结账'}</span>
+                    <small>预计总额 · 未送 {current.unsentCount} 份</small>
+                    <span>应收 {money(current.check?.due ?? 0)}</span>
                   </>
                 ) : (
                   <span className="free">空闲</span>
@@ -251,8 +252,12 @@ function Floor({ api, state, clear }: { api: Store; state: State; clear: () => v
           <b>{paid.length} 单</b>
         </div>
         <div className="row">
-          <span>待结金额</span>
+          <span>未结订单预计总额</span>
           <b>{money(live.reduce((n, o) => n + o.total, 0))}</b>
+        </div>
+        <div className="row">
+          <span>未结订单应收</span>
+          <b>{money(live.reduce((n, o) => n + (o.check?.due ?? 0), 0))}</b>
         </div>
         <button className="row link" onClick={() => go('kitchen')}>
           <span>
@@ -260,7 +265,7 @@ function Floor({ api, state, clear }: { api: Store; state: State; clear: () => v
             本日厨房待处理
           </span>
           <span>
-            {pending.length} 份 <ArrowRight size={16} className="inline" />
+            {pending} 项 <ArrowRight size={16} className="inline" />
           </span>
         </button>
         <small className="mt-auto break-all">

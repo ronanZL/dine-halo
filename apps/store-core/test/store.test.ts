@@ -1,27 +1,26 @@
-import { beforeEach, afterEach, expect, it } from 'vitest'
-import { randomUUID } from 'node:crypto'
+import { expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
-import type { Command, State, Result, ErrorCode } from '@dinehalo/contracts'
+import type { State } from '@dinehalo/contracts'
 import { createServer } from '../src/server.ts'
-
-let app: Awaited<ReturnType<typeof createServer>>
-let file: string
-const dir = fileURLToPath(new URL('../../../.local/test/', import.meta.url))
-beforeEach(async () => {
-  mkdirSync(dir, { recursive: true })
-  file = mkdtempSync(dir + 'api-') + '/test.sqlite'
-  app = await createServer({ dbPath: file })
-})
-afterEach(async () => {
-  await app.close()
-})
-const base = () => ({ commandId: randomUUID(), terminal: 'POS-01' })
-const post = async (payload: Command) =>
-  (await app.inject({ method: 'POST', url: '/api/commands', payload })).json<Result>()
-const state = async () => (await app.inject('/api/state')).json<State>()
+import {
+  app,
+  file,
+  base,
+  post,
+  state,
+  ok,
+  fail,
+  open,
+  seat,
+  start,
+  add,
+  send,
+  close,
+  sql,
+  restart,
+} from './harness.ts'
 it('rolls back all DDL if migration version registration fails and retries on startup', async () => {
   const dbPath = file + '.fault.sqlite'
   const probe = new Database(dbPath)
@@ -47,51 +46,21 @@ it('rolls back all DDL if migration version registration fails and retries on st
     await recovered.close()
   }
 })
-async function ok(c: Command) {
-  const r = await post(c)
-  if (!r.ok) throw Error(r.error.code)
-  return r.result
-}
-async function fail(c: Command, code: ErrorCode) {
-  expect(await post(c)).toMatchObject({ ok: false, error: { code, requestId: expect.any(String) } })
-}
-const open = () => ({ ...base(), kind: 'openDay' }) as const
-const seat = (dayId: string) => ({ ...base(), kind: 'seat', dayId, tableId: 'A03' }) as const
-async function start() {
-  const dayId = (await ok(open())).entityId
-  const orderId = (await ok(seat(dayId))).entityId
-  return { dayId, orderId, version: 1 }
-}
-type Ref = Awaited<ReturnType<typeof start>>
-const add = (ref: Ref, choices = ['egg', 'white']) => ({
-  ...base(),
-  ...ref,
-  kind: 'add' as const,
-  code: 'C12',
-  revision: 1,
-  choices,
-})
-const send = (ref: Ref) => ({ ...base(), ...ref, kind: 'send' as const })
-const close = (dayId: string) => ({ ...base(), dayId, kind: 'closeDay' as const })
-function sql(script: string) {
-  const connection = new Database(file)
-  try {
-    connection.exec(script)
-  } finally {
-    connection.close()
-  }
-}
 it('initializes an empty store once and reports healthy after migration', async () => {
   expect((await app.inject('/api/health')).statusCode).toBe(200)
   const first = await state()
   expect(first.days).toEqual([])
   expect(first.orders).toEqual([])
   expect(first.menu[0]?.code).toBe('C12')
-  await app.close()
-  app = await createServer({ dbPath: file })
+  await restart()
   expect(await state()).toEqual(first)
   const db = new Database(file, { readonly: true })
-  expect(db.prepare('select name from kysely_migration').all()).toEqual([{ name: '001_local' }])
+  expect(db.prepare('select name from kysely_migration order by name').all()).toEqual([
+    { name: '001_local' },
+    { name: '002_portions' },
+    { name: '003_batches' },
+    { name: '004_adjustments' },
+  ])
   db.close()
 })
 it('rejects extra fields and implicit conversions at HTTP ingress', async () => {
@@ -129,9 +98,9 @@ it('serializes two terminals and enforces day, occupancy, menu and version guard
 })
 it('rolls back the first task and all order changes when the second insert fails', async () => {
   const ref = await start()
-  await ok(add(ref))
-  await ok(add({ ...ref, version: 2 }, ['hot', 'fried']))
-  const cmd = send({ ...ref, version: 3 })
+  const a = (await ok(add(ref))).portionId!
+  const b = (await ok(add({ ...ref, version: 2 }, ['hot', 'fried']))).portionId!
+  const cmd = send({ ...ref, version: 3 }, a, b)
   sql(
     "CREATE TRIGGER fault BEFORE INSERT ON tasks WHEN (SELECT COUNT(*) FROM tasks)=1 BEGIN SELECT RAISE(ABORT,'fault'); END",
   )
@@ -146,9 +115,9 @@ it('rolls back the first task and all order changes when the second insert fails
 })
 it('persists both portions, one payment, audit, history and close snapshot after restart', async () => {
   const ref = await start()
-  await ok(add(ref))
-  await ok(add({ ...ref, version: 2 }, ['hot', 'fried']))
-  const cmd = send({ ...ref, version: 3 })
+  const a = (await ok(add(ref))).portionId!
+  const b = (await ok(add({ ...ref, version: 2 }, ['hot', 'fried']))).portionId!
+  const cmd = send({ ...ref, version: 3 }, a, b)
   const receipt = await ok(cmd)
   expect(await ok(cmd)).toEqual(receipt)
   const s = await state()
@@ -157,7 +126,7 @@ it('persists both portions, one payment, audit, history and close snapshot after
   expect(order.portions.map((p) => p.total)).toEqual([1295, 1445])
   expect(new Set(order.portions.map((p) => p.id)).size).toBe(2)
   expect(new Set(order.portions.map((p) => p.itemId)).size).toBe(1)
-  await fail(send({ ...ref, version: 4 }), 'INVALID_STATE')
+  await fail(send({ ...ref, version: 4 }, a, b), 'INVALID_STATE')
   const cash = {
     ...base(),
     ...ref,
@@ -194,9 +163,7 @@ it('persists both portions, one payment, audit, history and close snapshot after
   expect(end.audit.find((a) => a.kind === 'cash' && a.outcome === 'success')?.detail).toContain(
     paid.paymentId!,
   )
-  await app.close()
-  sql("UPDATE menu SET offer=json_set(offer,'$.zh','changed','$.base',5000)")
-  app = await createServer({ dbPath: file })
+  await restart(() => sql("UPDATE menu SET offer=json_set(offer,'$.zh','changed','$.base',5000)"))
   expect(await ok(cash)).toEqual(paid)
   const saved = await state()
   expect(saved.orders).toEqual(end.orders)
@@ -222,17 +189,17 @@ it('releases an empty table with a trace and excludes it from sales', async () =
 })
 it('recovers a committed draft after a process exits inside the send transaction', async () => {
   const ref = await start()
-  await ok(add(ref))
-  const cmd = send({ ...ref, version: 2 })
+  const portionId = (await ok(add(ref))).portionId!
+  const cmd = send({ ...ref, version: 2 }, portionId)
   const before = await state()
-  await app.close()
-  const proc = spawnSync(
-    process.execPath,
-    [fileURLToPath(new URL('./interrupt.ts', import.meta.url)), file, JSON.stringify(cmd)],
-    { windowsHide: true, encoding: 'utf8', timeout: 10000 },
-  )
-  expect(proc.status, proc.stderr).toBe(86)
-  app = await createServer({ dbPath: file })
+  await restart(() => {
+    const proc = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('./interrupt.ts', import.meta.url)), file, JSON.stringify(cmd)],
+      { windowsHide: true, encoding: 'utf8', timeout: 10000 },
+    )
+    expect(proc.status, proc.stderr).toBe(86)
+  })
   expect(await state()).toEqual(before)
   await ok(cmd)
   expect((await state()).tasks).toHaveLength(1)
@@ -240,8 +207,8 @@ it('recovers a committed draft after a process exits inside the send transaction
 
 it('rolls back cash and table release if the success receipt cannot be saved', async () => {
   const ref = await start()
-  await ok(add(ref))
-  await ok(send({ ...ref, version: 2 }))
+  const portionId = (await ok(add(ref))).portionId!
+  await ok(send({ ...ref, version: 2 }, portionId))
   const order = (await state()).orders[0]!
   const cmd = {
     ...base(),

@@ -29,6 +29,10 @@ export const labels: Record<Action, string> = {
   seat: '开桌',
   cancelEmpty: '撤销空桌',
   add: '添加菜品',
+  editPortion: '编辑菜品',
+  cancelPortion: '撤销菜品',
+  cancelSent: '撤销已送订单',
+  cancelDraft: '撤销未送订单',
   send: '提交厨房',
   cash: '现金结账',
 }

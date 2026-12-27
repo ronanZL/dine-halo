@@ -9,7 +9,7 @@ await db.transaction().execute(async (tx) => {
     .insertInto('commands')
     .values({ id: command.commandId, fingerprint: 'uncommitted', result: null })
     .execute()
-  await dispatch(tx, command, new Date().toISOString())
+  await dispatch(tx, command, new Date().toISOString(), 'relaxed')
   const tasks = await tx.selectFrom('tasks').select('id').execute()
   if (tasks.length === 1) process.exit(86)
 })

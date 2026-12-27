@@ -34,6 +34,7 @@ export async function closeDay(tx: Tx, id: BusinessDayId, at: string) {
   const portions = await orders
     .innerJoin('items as i', 'i.order_id', 'o.id')
     .innerJoin('portions as p', 'p.item_id', 'i.id')
+    .where('p.status', '=', 'sent')
     .select(['p.total', 'p.tax'])
     .execute()
   const sum = (key: keyof (typeof payments)[number]) => cents(payments.reduce((n, p) => n + p[key], 0))

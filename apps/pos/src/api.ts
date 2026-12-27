@@ -70,7 +70,19 @@ export function useStore() {
         if (!input) setRecovered({ command, receipt: body.result })
         return body.result
       }
-      setError(messages[body.error.code])
+      const shortage = body.error.shortage
+      setError(
+        messages[body.error.code] +
+          (shortage
+            ? ' · ' +
+              shortage.codes.join(' / ') +
+              ' 需要 ' +
+              shortage.required +
+              ' 份，余 ' +
+              shortage.remaining +
+              ' 份'
+            : ''),
+      )
     } catch {
       setUncertain(command)
     } finally {

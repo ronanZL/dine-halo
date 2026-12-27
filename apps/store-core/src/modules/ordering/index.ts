@@ -1,11 +1,21 @@
-import type { Command } from '@dinehalo/contracts'
-import type { BusinessDayId, DiningSessionId, OrderId, Version } from '@dinehalo/domain-primitives'
+import { sql } from 'kysely'
+import { demoManager, type Command, type ApprovalMode } from '@dinehalo/contracts'
+import type {
+  BusinessDayId,
+  DiningSessionId,
+  OrderId,
+  PortionId,
+  Version,
+} from '@dinehalo/domain-primitives'
 import { newId, type Tx } from '../../platform/schema.ts'
 import { requireRule } from '../../platform/errors.ts'
-import { queueTasks } from '../kitchen/index.ts'
-import { issue, cash } from '../billing/index.ts'
+import { debit } from '../inventory/index.ts'
+import { createBatch, queueTasks } from '../kitchen/index.ts'
+import { addBatch, cash, cancelCheck } from '../billing/index.ts'
 import { finish } from '../dining/index.ts'
 import { transition } from './domain/order.ts'
+import { changePortion } from './portion.ts'
+export type { PortionChange } from './portion.ts'
 import { add } from './add.ts'
 
 export async function createOrder(tx: Tx, sessionId: DiningSessionId, at: string) {
@@ -22,6 +32,7 @@ export async function updateOrder(
   c: Extract<Command, { orderId: string }>,
   dayId: BusinessDayId,
   at: string,
+  mode: ApprovalMode,
 ) {
   const order = await tx
     .selectFrom('orders as o')
@@ -34,6 +45,16 @@ export async function updateOrder(
   requireRule(order.version === c.version, 'VERSION_CONFLICT')
   const next = transition(c.kind, order)
   requireRule(next, 'INVALID_STATE')
+  if ('seatNo' in c && c.seatNo != null) {
+    const table = await tx
+      .selectFrom('assignments as a')
+      .innerJoin('tables as t', 'a.table_id', 't.id')
+      .select('t.seats')
+      .where('a.session_id', '=', order.session_id)
+      .where('a.released', 'is', null)
+      .executeTakeFirst()
+    requireRule(table && c.seatNo <= table.seats, 'INVALID_SEAT')
+  }
   const updated = await tx
     .updateTable('orders')
     .set(next)
@@ -42,7 +63,15 @@ export async function updateOrder(
     .returning('id')
     .executeTakeFirst()
   requireRule(updated, 'VERSION_CONFLICT')
-  const receipt = { entityId: order.id, version: next.version }
+  const receipt = {
+    entityId: order.id,
+    version: next.version,
+    orderTransition:
+      order.status +
+      ' -> ' +
+      next.status +
+      (next.status === 'paid' || next.status === 'cancelled' ? ', occupied -> free' : ''),
+  }
   switch (c.kind) {
     case 'cancelEmpty': {
       const item = await tx
@@ -54,29 +83,60 @@ export async function updateOrder(
       await finish(tx, order.session_id, at)
       break
     }
+    case 'cancelSent':
+    case 'cancelDraft': {
+      const portions = await tx
+        .selectFrom('items as i')
+        .innerJoin('portions as p', 'i.id', 'p.item_id')
+        .select('p.status')
+        .where('i.order_id', '=', order.id)
+        .execute()
+      requireRule(portions.length && portions.every((p) => p.status === 'cancelled'), 'INVALID_STATE')
+      if (c.kind === 'cancelSent') {
+        requireRule(c.reason?.trim(), 'REASON_REQUIRED')
+        requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+        const checkId = await cancelCheck(tx, order.id)
+        await finish(tx, order.session_id, at)
+        return { ...receipt, checkId }
+      }
+      await finish(tx, order.session_id, at)
+      break
+    }
+    case 'editPortion':
+    case 'cancelPortion':
+      return { ...receipt, ...(await changePortion(tx, order.id, c, at, mode)) }
     case 'add':
       return { ...receipt, portionId: await add(tx, order.id, c) }
     case 'send': {
+      // Legacy send requests without an explicit selection may only replay a saved receipt.
+      requireRule(c.portionIds, 'SELECTION_REQUIRED')
+      requireRule(c.portionIds.length, 'EMPTY')
+      requireRule(new Set(c.portionIds).size === c.portionIds.length, 'DUPLICATE_PORTION')
       const lines = await tx
         .selectFrom('items as i')
         .innerJoin('portions as p', 'p.item_id', 'i.id')
-        .select(['p.id', 'p.total'])
+        .select(['p.id', 'p.total', 'p.status', 'p.snapshot', 'p.seat_no', 'i.code'])
         .where('i.order_id', '=', order.id)
+        .where('p.id', 'in', c.portionIds as PortionId[])
+        .orderBy(sql`p.rowid`)
         .execute()
-      requireRule(lines.length, 'EMPTY')
-      await queueTasks(
-        tx,
-        order.id,
-        lines.map((p) => p.id),
-        c.commandId,
-        at,
+      requireRule(lines.length === c.portionIds.length, 'NOT_FOUND')
+      requireRule(
+        lines.every((p) => p.status === 'unsent'),
+        'INVALID_STATE',
       )
-      const checkId = await issue(
+      const batchNo = await createBatch(tx, order.id, c.commandId, at)
+      await debit(tx, c.commandId, lines)
+      await queueTasks(tx, order.id, lines, c.commandId, at)
+      const portionIds = lines.map((p) => p.id)
+      await tx.updateTable('portions').set({ status: 'sent' }).where('id', 'in', portionIds).execute()
+      const checkId = await addBatch(
         tx,
         order.id,
         lines.reduce((n, p) => n + p.total, 0),
+        order.status === 'draft',
       )
-      return { ...receipt, checkId }
+      return { ...receipt, checkId, batchNo, portionIds }
     }
     case 'cash': {
       const payment = await cash(tx, order.id, c.checkId, c.tendered, at)

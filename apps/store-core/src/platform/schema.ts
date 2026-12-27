@@ -13,7 +13,7 @@ import type {
   DiningSessionId,
   Version,
 } from '@dinehalo/domain-primitives'
-import type { Action } from '@dinehalo/contracts'
+import type { Action, PortionView } from '@dinehalo/contracts'
 export interface Schema {
   stores: { id: StoreId; zh: string; en: string; zone: string; cutoff: number; tax_bps: number }
   tables: { id: TableId; seats: number }
@@ -35,8 +35,23 @@ export interface Schema {
     created: string
   }
   items: { id: OrderItemId; order_id: OrderId; code: string }
-  portions: { id: PortionId; item_id: OrderItemId; snapshot: string; total: number; tax: number }
+  portions: {
+    id: PortionId
+    item_id: OrderItemId
+    snapshot: string
+    total: number
+    tax: number
+    seat_no: number | null
+    status: PortionView['status']
+    original_offer: string | null
+  }
+  stock_pools: { id: string; remaining: number }
+  stock_links: { code: string; pool_id: string }
+  stock_debits: { portion_id: PortionId; pool_id: string; command_id: string }
+  kitchen_batches: { command_id: string; order_id: OrderId; batch_no: number; created: string }
   tasks: {
+    snapshot: string
+    seat_no: number | null
     id: TaskId
     order_id: OrderId
     portion_id: PortionId
@@ -44,7 +59,25 @@ export interface Schema {
     created: string
     status: 'pending'
   }
-  checks: { id: CheckId; order_id: OrderId; due: number; status: 'open' | 'paid' }
+  kitchen_tickets: {
+    command_id: string
+    task_id: TaskId
+    kind: 'change' | 'void'
+    created: string
+    reason: string
+    approved_by: string | null
+    seat_no: number | null
+    original: string
+    replacement: string | null
+  }
+  stock_returns: {
+    portion_id: PortionId
+    command_id: string
+    quantity: number
+    reason: string
+    approved_by: string
+  }
+  checks: { id: CheckId; order_id: OrderId; due: number; status: 'open' | 'paid' | 'cancelled' }
   payments: {
     id: PaymentId
     check_id: CheckId

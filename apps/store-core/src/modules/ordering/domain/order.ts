@@ -1,13 +1,26 @@
 import type { Version } from '@dinehalo/domain-primitives'
-export type OrderAction = 'add' | 'send' | 'cash' | 'cancelEmpty'
+export type OrderAction =
+  | 'add'
+  | 'editPortion'
+  | 'cancelPortion'
+  | 'cancelSent'
+  | 'cancelDraft'
+  | 'send'
+  | 'cash'
+  | 'cancelEmpty'
 export type Status = 'draft' | 'sent' | 'paid' | 'cancelled'
-const transitions: Record<OrderAction, [Status, Status]> = {
-  add: ['draft', 'draft'],
-  send: ['draft', 'sent'],
-  cash: ['sent', 'paid'],
-  cancelEmpty: ['draft', 'cancelled'],
+// 'sent' denotes an open check. Any later additions start unsent.
+const transitions: Record<OrderAction, Partial<Record<Status, Status>>> = {
+  add: { draft: 'draft', sent: 'sent' },
+  editPortion: { draft: 'draft', sent: 'sent' },
+  cancelPortion: { draft: 'draft', sent: 'sent' },
+  cancelSent: { sent: 'cancelled' },
+  cancelDraft: { draft: 'cancelled' },
+  send: { draft: 'sent', sent: 'sent' },
+  cash: { sent: 'paid' },
+  cancelEmpty: { draft: 'cancelled' },
 }
 export function transition(action: OrderAction, order: { status: Status; version: Version }) {
-  const [from, to] = transitions[action]
-  return order.status === from ? { status: to, version: (order.version + 1) as Version } : null
+  const status = transitions[action][order.status]
+  return status ? { status, version: (order.version + 1) as Version } : null
 }
