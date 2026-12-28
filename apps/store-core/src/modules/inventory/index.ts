@@ -1,51 +1,60 @@
 import { demoManager, type Command } from '@dinehalo/contracts'
 import type { PortionId } from '@dinehalo/domain-primitives'
+import type { PriceSnapshot } from '@dinehalo/pricing'
 import { Rejected, requireRule } from '../../platform/errors.ts'
 import type { Tx } from '../../platform/schema.ts'
 
-// One saleable unit per portion, including a shared main used in a combination.
-export async function debit(tx: Tx, commandId: string, lines: { id: PortionId; code: string }[]) {
-  const links = await tx
-    .selectFrom('stock_links as l')
-    .innerJoin('stock_pools as p', 'l.pool_id', 'p.id')
-    .select(['l.code', 'p.id', 'p.remaining'])
-    .where('l.code', 'in', [...new Set(lines.map((l) => l.code))])
-    .execute()
-  const byCode = new Map(links.map((l) => [l.code, l]))
-  const demand = lines.map((line) => {
-    const pool = byCode.get(line.code)
-    requireRule(pool, 'STOCK_MISSING')
-    return { line, pool }
+export async function debit(
+  tx: Tx,
+  commandId: string,
+  lines: { id: PortionId; code: string; snapshot: string }[],
+) {
+  const links = await tx.selectFrom('stock_links').selectAll().execute()
+  const pools = await tx.selectFrom('stock_pools').selectAll().execute()
+  const demand = lines.flatMap((line) => {
+    const s: PriceSnapshot = JSON.parse(line.snapshot)
+    const mains = s.choices.filter((o) => o.pool)
+    const units = mains.length
+      ? mains
+          .map((m, i) => ({ position: i + 1, id: m.pool }))
+          .filter((m) => !s.keep?.includes(m.position))
+      : Array.from({ length: s.units ?? 1 }, (_, position) => ({
+          position,
+          id: links.find((l) => l.code === line.code)?.pool_id,
+        }))
+    return units.flatMap(({ position, id }) => {
+      const pool = pools.find((p) => p.id === id)
+      requireRule(pool, 'STOCK_MISSING')
+      return pool.mode === 'unlimited' ? [] : [{ pool, line, position }]
+    })
   })
-  const groups = Map.groupBy(demand, (d) => d.pool.id)
-  for (const group of groups.values()) {
-    const remaining = group[0]!.pool.remaining
+  for (const [id, group] of Map.groupBy(demand, (d) => d.pool.id)) {
+    const { remaining } = group[0]!.pool
     if (remaining < group.length)
       throw new Rejected('STOCK_SHORTAGE', {
         codes: [...new Set(group.map((d) => d.line.code))],
         remaining,
         required: group.length,
       })
-  }
-  for (const [id, group] of groups) {
-    const result = await tx
+    await tx
       .updateTable('stock_pools')
-      .set((eb) => ({ remaining: eb('remaining', '-', group.length) }))
+      .set((eb) => ({ remaining: eb('remaining', '-', group.length), version: eb('version', '+', 1) }))
       .where('id', '=', id)
-      .where('remaining', '>=', group.length)
-      .executeTakeFirst()
-    requireRule(result.numUpdatedRows === 1n, 'STOCK_SHORTAGE')
+      .execute()
   }
-  await tx
-    .insertInto('stock_debits')
-    .values(
-      demand.map(({ line, pool }) => ({
-        portion_id: line.id,
-        pool_id: pool.id,
-        command_id: commandId,
-      })),
-    )
-    .execute()
+  if (demand.length)
+    await tx
+      .insertInto('stock_debits')
+      .values(
+        demand.map(({ pool, line, position }) => ({
+          portion_id: line.id,
+          position,
+          pool_id: pool.id,
+          cycle: pool.cycle,
+          command_id: commandId,
+        })),
+      )
+      .execute()
 }
 
 export async function returnStock(
@@ -58,25 +67,31 @@ export async function returnStock(
   requireRule(request.approvedBy === demoManager, 'RESTOCK_APPROVAL_REQUIRED')
   const reason = request.reason?.trim()
   requireRule(reason, 'RESTOCK_REASON_REQUIRED')
-  const debit = await tx
+  const debits = await tx
     .selectFrom('stock_debits')
-    .select('pool_id')
+    .selectAll()
     .where('portion_id', '=', portionId)
-    .executeTakeFirst()
-  requireRule(debit, 'NO_DEBIT')
-  await tx
-    .insertInto('stock_returns')
-    .values({
-      portion_id: portionId,
-      command_id: commandId,
-      quantity: 1,
-      reason,
-      approved_by: request.approvedBy,
-    })
     .execute()
-  await tx
-    .updateTable('stock_pools')
-    .set((eb) => ({ remaining: eb('remaining', '+', 1) }))
-    .where('id', '=', debit.pool_id)
-    .execute()
+  requireRule(debits.length, 'NO_DEBIT')
+  for (const d of debits) {
+    await tx
+      .insertInto('stock_returns')
+      .values({
+        portion_id: portionId,
+        position: d.position,
+        command_id: commandId,
+        quantity: 1,
+        reason,
+        approved_by: request.approvedBy,
+      })
+      .execute()
+    const change = await tx
+      .updateTable('stock_pools')
+      .set((eb) => ({ remaining: eb('remaining', '+', 1), version: eb('version', '+', 1) }))
+      .where('id', '=', d.pool_id)
+      .where('cycle', '=', d.cycle)
+      .executeTakeFirst()
+    requireRule(change.numUpdatedRows === 1n, 'NO_DEBIT')
+  }
+  return debits.length
 }

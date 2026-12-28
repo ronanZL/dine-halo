@@ -57,6 +57,14 @@ export async function execute(
       const { portionChange, orderTransition, ...receipt } = await dispatch(tx, c, at, mode)
       const detail = JSON.stringify({
         target,
+        ...(c.kind === 'closeDay' && c.carry ? { carry: c.carry } : {}),
+        ...('scope' in c ? { scope: c.scope } : {}),
+        ...(c.kind === 'discount' ||
+        c.kind === 'cancelPortion' ||
+        c.kind === 'override' ||
+        c.kind === 'adjust'
+          ? { request: c }
+          : {}),
         transition:
           orderTransition ??
           (c.kind === 'openDay'
@@ -65,7 +73,7 @@ export async function execute(
               ? 'open -> closed'
               : 'free -> occupied'),
         tendered: c.kind === 'cash' ? c.tendered : undefined,
-        item: c.kind === 'add' ? c.code : undefined,
+        item: c.kind === 'add' || c.kind === 'quick' ? c.code : undefined,
         fromVersion: 'version' in c ? c.version : undefined,
         seatNo: c.kind === 'add' ? (c.seatNo ?? null) : undefined,
         ...portionChange,
@@ -81,7 +89,7 @@ export async function execute(
         .insertInto('audit')
         .values({
           ...event,
-          day_id: event.day_id ?? (receipt.entityId as BusinessDayId),
+          day_id: event.day_id ?? (c.kind === 'openDay' ? (receipt.entityId as BusinessDayId) : null),
           entity_id: receipt.entityId,
           detail,
           outcome: 'success',

@@ -1,3 +1,4 @@
+import type { Offer, PriceSnapshot } from '@dinehalo/pricing'
 import { sql } from 'kysely'
 import { demoManager, type Command, type ApprovalMode } from '@dinehalo/contracts'
 import type {
@@ -16,6 +17,8 @@ import { finish } from '../dining/index.ts'
 import { transition } from './domain/order.ts'
 import { changePortion, findPortion } from './portion.ts'
 export type { PortionChange } from './portion.ts'
+import { beforeChange, checkBatch } from './rules.ts'
+import { authorize, catalog, current } from '../menu/index.ts'
 import { add } from './add.ts'
 
 export async function createOrder(tx: Tx, sessionId: DiningSessionId, at: string) {
@@ -27,9 +30,25 @@ export async function createOrder(tx: Tx, sessionId: DiningSessionId, at: string
   return { entityId: id, version: 1 }
 }
 
+export async function createQuick(
+  tx: Tx,
+  session: { id: DiningSessionId; pickup: number },
+  c: Extract<Command, { kind: 'quick' }>,
+  at: string,
+) {
+  const order = await createOrder(tx, session.id, at)
+  const portionId = await add(
+    tx,
+    order.entityId,
+    { ...c, kind: 'add', orderId: order.entityId, version: 1 },
+    at,
+  )
+  return { ...order, pickup: session.pickup, portionId, orderTransition: 'new -> ' + c.mode }
+}
+
 export async function updateOrder(
   tx: Tx,
-  c: Extract<Command, { orderId: string }>,
+  c: Exclude<Extract<Command, { orderId: string }>, { kind: 'pickup' }>,
   dayId: BusinessDayId,
   at: string,
   mode: ApprovalMode,
@@ -37,12 +56,15 @@ export async function updateOrder(
   const order = await tx
     .selectFrom('orders as o')
     .innerJoin('sessions as s', 'o.session_id', 's.id')
+    .leftJoin('quick_sessions as q', 'q.session_id', 's.id')
+    .select(['q.mode', 'q.pickup'])
     .selectAll('o')
     .where('o.id', '=', c.orderId as OrderId)
     .where('s.day_id', '=', dayId)
     .executeTakeFirst()
   requireRule(order, 'NOT_FOUND')
   requireRule(order.version === c.version, 'VERSION_CONFLICT')
+  if (c.kind === 'discount') requireRule(order.status !== 'draft', 'UNSENT')
   const next = transition(c.kind, order)
   requireRule(next, 'INVALID_STATE')
   if ('seatNo' in c && c.seatNo != null) {
@@ -70,9 +92,90 @@ export async function updateOrder(
       order.status +
       ' -> ' +
       next.status +
-      (next.status === 'paid' || next.status === 'cancelled' ? ', occupied -> free' : ''),
+      (!order.mode && (next.status === 'paid' || next.status === 'cancelled')
+        ? ', occupied -> free'
+        : ''),
   }
+  await beforeChange(tx, order.id, c)
+  if (c.kind === 'cash' || c.kind === 'cancelSent')
+    requireRule(
+      !(await tx
+        .selectFrom('swaps')
+        .select('original')
+        .where('order_id', '=', order.id)
+        .where('replacement', 'is', null)
+        .executeTakeFirst()),
+      'WHOLE_SET',
+    )
   switch (c.kind) {
+    case 'changeMode': {
+      requireRule(
+        order.mode &&
+          (order.mode !== c.mode ||
+            c.reservation ||
+            (
+              await tx
+                .selectFrom('pickups')
+                .select('name')
+                .where('order_id', '=', order.id)
+                .executeTakeFirst()
+            )?.name),
+        'INVALID_STATE',
+      )
+      // Both modes use the same on-site price and tax. Do not replace saved offers.
+      const offers = await current(tx, at, await catalog(tx))
+      const rows = await tx
+        .selectFrom('portions as p')
+        .innerJoin('items as i', 'i.id', 'p.item_id')
+        .select(['i.code', 'p.original_offer', 'p.snapshot'])
+        .where('i.order_id', '=', order.id)
+        .where('p.status', '=', 'unsent')
+        .execute()
+      for (const row of rows) {
+        const offer = offers.find((o) => o.code === row.code)
+        const prior: Offer | null = JSON.parse(row.original_offer ?? 'null')
+        const saved: PriceSnapshot = JSON.parse(row.snapshot)
+        // A settings revision alone does not change a saved quote.
+        const saleBasis = (o: Offer) => o.basis?.replace(/@\d+$/, '').replace(/^settings-\d+$/, '') ?? ''
+        requireRule(
+          offer &&
+            prior &&
+            prior.revision === offer.revision &&
+            saleBasis(prior) === saleBasis(offer) &&
+            (offer.tax ?? saved.taxBps) === saved.taxBps,
+          'MENU_CHANGED',
+        )
+        requireRule(
+          !offer.blocked &&
+            saved.choices.every((v) =>
+              offer.groups.some(
+                (g) => g.id === v.group && g.options.some((a) => a.id === v.id && !a.blocked),
+              ),
+            ),
+          'PAUSED',
+        )
+      }
+      await tx
+        .updateTable('quick_sessions')
+        .set({ mode: c.mode })
+        .where('session_id', '=', order.session_id)
+        .executeTakeFirstOrThrow()
+      return { ...receipt, orderTransition: order.mode + ' -> ' + c.mode }
+    }
+    case 'discount':
+      break
+    case 'endSwap': {
+      authorize(c)
+      const r = await tx
+        .updateTable('swaps')
+        .set({ replacement: 'closed-' + c.portionId })
+        .where('original', '=', c.portionId as PortionId)
+        .where('order_id', '=', order.id)
+        .where('replacement', 'is', null)
+        .executeTakeFirst()
+      requireRule(r.numUpdatedRows === 1n, 'WHOLE_SET')
+      break
+    }
     case 'cancelEmpty': {
       const item = await tx
         .selectFrom('items')
@@ -119,7 +222,7 @@ export async function updateOrder(
     case 'cancelPortion':
       return { ...receipt, ...(await changePortion(tx, order.id, c, at, mode)) }
     case 'add':
-      return { ...receipt, portionId: await add(tx, order.id, c) }
+      return { ...receipt, portionId: await add(tx, order.id, c, at) }
     case 'firePortion':
     case 'send': {
       // Legacy send requests without an explicit selection may only replay a saved receipt.
@@ -130,7 +233,16 @@ export async function updateOrder(
       const lines = await tx
         .selectFrom('items as i')
         .innerJoin('portions as p', 'p.item_id', 'i.id')
-        .select(['p.id', 'p.total', 'p.status', 'p.snapshot', 'p.seat_no', 'p.held_at', 'i.code'])
+        .select([
+          'p.id',
+          'p.total',
+          'p.status',
+          'p.snapshot',
+          'p.original_offer',
+          'p.seat_no',
+          'p.held_at',
+          'i.code',
+        ])
         .where('i.order_id', '=', order.id)
         .where('p.id', 'in', selection as PortionId[])
         .orderBy(sql`p.rowid`)
@@ -150,6 +262,7 @@ export async function updateOrder(
           lines.every((p) => p.held_at !== null),
           'INVALID_STATE',
         )
+      await checkBatch(tx, c, lines, at)
       const batchNo = await createBatch(tx, order.id, c.commandId, at)
       await debit(tx, c.commandId, lines)
       await queueTasks(tx, order.id, lines, c.commandId, at)

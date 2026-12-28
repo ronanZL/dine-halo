@@ -1,0 +1,141 @@
+.booking,
+.booking label {
+  display: grid;
+  gap: 14px;
+}
+.booking {
+  margin-top: 16px;
+}
+.booking label {
+  gap: 6px;
+}
+.booking-summary {
+  background: #e3f4ee;
+  padding: 12px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.quick-head {
+  flex-wrap: wrap;
+}
+.quick-modes button.primary,
+.quick-modes button.secondary {
+  padding-inline: 10px;
+  font-size: 16px;
+}
+.pickup-filters {
+  display: grid;
+  grid-template-columns: 1fr 145px 155px 140px;
+  gap: 12px;
+  margin: 24px 0 16px;
+}
+.pickup-filters label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pickup-filters input {
+  width: 100%;
+  min-width: 0;
+}
+.bag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 390px), 1fr));
+  gap: 18px;
+}
+.pickup-card,
+.pickup-empty {
+  background: white;
+  border: 1px solid #d1e1dc;
+  border-radius: 14px;
+  padding: 20px;
+}
+.pickup-card {
+  border-top: 4px solid #eda341;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.pickup-card.packed {
+  border-top-color: #00856e;
+}
+.bag-lines {
+  padding: 12px;
+  background: #f4f8f7;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.bag-lines p + p {
+  border-top: 1px solid #deeae6;
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.bag-actions {
+  display: flex;
+  gap: 8px;
+}
+.bag-actions button.primary,
+.bag-actions button.secondary {
+  flex: 1;
+  padding-inline: 5px;
+  font-size: 16px;
+}
+.pickup-empty {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: 52px 12px;
+}
+@media (max-height: 850px) {
+  nav button {
+    height: 66px;
+  }
+  .logo {
+    height: 80px;
+  }
+}
+.booking input,
+.pickup-filters input,
+.pickup-filters select {
+  background: white;
+  border: 1px solid #afcbc4;
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.booking input:focus,
+.pickup-filters :focus {
+  outline: 2px solid #00856e;
+}
+.booking-summary button {
+  font-weight: 700;
+  color: #00604c;
+  padding: 8px 12px;
+}
+
+.call-button,
+.booking .contact-consent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 600;
+}
+.call-button {
+  justify-content: center;
+  background: #ebf7f2;
+  color: #006653;
+  border-radius: 9px;
+  padding: 0 14px;
+}
+.call-button.late {
+  background: #fff2e0;
+  color: #974000;
+  border: 1px solid #efb167;
+}
+.booking .contact-consent input {
+  width: 20px;
+  min-height: 20px;
+}

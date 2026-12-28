@@ -44,3 +44,36 @@ export function businessDate(now: Date, timeZone: string, cutoffHour: number): B
   )
   return new Date(date).toISOString().slice(0, 10) as BusinessDate
 }
+
+// A wall-clock minute in the store, independent of the terminal's time zone.
+export function localMinute(date: Date, zone: string) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
+  const read = (key: string) => parts.find((p) => p.type === key)!.value
+  return (
+    read('year') + '-' + read('month') + '-' + read('day') + 'T' + read('hour') + ':' + read('minute')
+  )
+}
+export function resolveMinute(value: string, zone: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null
+  const wall = Date.parse(value + ':00Z')
+  if (!Number.isFinite(wall)) return null
+  // Try offsets on either side of a time change. Gaps have no match, folds have two.
+  const offsets = new Set(
+    [-86400000, 0, 86400000].map((delta) => {
+      const t = wall + delta
+      return Date.parse(localMinute(new Date(t), zone) + ':00Z') - t
+    }),
+  )
+  const matches = [...offsets]
+    .map((offset) => new Date(wall - offset))
+    .filter((d) => localMinute(d, zone) === value)
+  return matches.length === 1 ? matches[0]! : null
+}

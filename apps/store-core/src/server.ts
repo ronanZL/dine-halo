@@ -1,7 +1,13 @@
 import Fastify from 'fastify'
 import websocket from '@fastify/websocket'
 import { randomUUID } from 'node:crypto'
-import { CommandSchema, type Command, type ApprovalMode } from '@dinehalo/contracts'
+import {
+  ContactSchema,
+  type ContactRequest,
+  CommandSchema,
+  type Command,
+  type ApprovalMode,
+} from '@dinehalo/contracts'
 import { connect } from './platform/client.ts'
 
 export async function createServer(config: {
@@ -29,6 +35,7 @@ export async function createServer(config: {
     reply.header('x-request-id', req.id)
   })
   app.setErrorHandler((err, req, reply) => {
+    reply.header('cache-control', 'no-store')
     const invalid = err instanceof Error && 'statusCode' in err && Number(err.statusCode) < 500
     req.log.error({ invalid }, 'Request rejected')
     return reply
@@ -36,6 +43,10 @@ export async function createServer(config: {
       .send({ ok: false, error: { code: invalid ? 'INVALID' : 'UNAVAILABLE', requestId: req.id } })
   })
   app.get('/api/health', async () => ({ ok: await db.call({ kind: 'health' }) }))
+  app.get('/api/settings/history', async (_, reply) => {
+    reply.header('cache-control', 'no-store')
+    return db.call({ kind: 'archive' })
+  })
   app.get('/api/state', async (_, reply) => {
     reply.header('cache-control', 'no-store')
     return db.call({ kind: 'state' })
@@ -43,6 +54,16 @@ export async function createServer(config: {
   app.get('/api/events', { websocket: true }, (socket) => {
     socket.send('refresh')
   })
+  app.post<{ Body: ContactRequest }>(
+    '/api/contact',
+    { schema: { body: ContactSchema } },
+    async (req, reply) => {
+      reply.header('cache-control', 'no-store')
+      const result = await db.call({ kind: 'contact', input: req.body, requestId: req.id })
+      if (result.error) reply.code(409)
+      return result
+    },
+  )
   app.post<{ Body: Command }>(
     '/api/commands',
     { schema: { body: CommandSchema } },

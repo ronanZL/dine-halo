@@ -1,3 +1,4 @@
+import { t as translate } from './translate.ts'
 import { create } from 'zustand'
 import { useEffect, useState, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -5,8 +6,17 @@ import { X, RefreshCw } from 'lucide-react'
 import type { Action, OrderView } from '@dinehalo/contracts'
 export const activeOrder = (o: OrderView) => o.status === 'draft' || o.status === 'sent'
 import type { Store } from './api.ts'
-export type Page = 'floor' | 'kitchen' | 'history' | 'audit' | 'report'
+export function orderLabel(order: OrderView) {
+  return (
+    order.tableId ??
+    (order.collection?.name ? '自取' : order.mode === 'toGo' ? '外带' : '店内') +
+      ' #' +
+      String(order.pickup).padStart(3, '0')
+  )
+}
+export type Page = 'pickup' | 'book' | 'quick' | 'floor' | 'kitchen' | 'history' | 'audit' | 'report'
 type Navigation = {
+  guard?: (() => boolean) | undefined
   page: Page
   orderId?: string | undefined
   go: (page: Page, orderId?: string) => void
@@ -16,14 +26,19 @@ export const useNav = create<Navigation>((set) => ({
   go: (page, orderId) => set({ page, orderId }),
 }))
 export const money = (n: number) => '$' + Math.floor(n / 100) + '.' + String(n % 100).padStart(2, '0')
-export const time = (iso: string, zone: string) =>
-  new Date(iso).toLocaleTimeString('en-GB', {
-    timeZone: zone,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
+export { clockText as time } from './preferences.ts'
 export const labels: Record<Action, string> = {
+  settings: '修改门店设置',
+  contact: '联系方式访问',
+  pickup: '取餐处理',
+  quick: '创建快单',
+  changeMode: '切换用餐方式',
+  saveMenu: '保存菜单草稿',
+  activate: '激活菜单',
+  override: '临时调整',
+  adjust: '调量',
+  discount: '优惠',
+  endSwap: '结束换菜',
   openDay: '开启营业日',
   closeDay: '日结',
   seat: '开桌',
@@ -46,7 +61,7 @@ export function HoldTime({ since }: { since: string }) {
     return () => clearInterval(timer)
   }, [])
   const minutes = Math.floor((now - Date.parse(since)) / 60000)
-  return <time dateTime={since}>{minutes < 1 ? '不足 1 分钟' : minutes + ' 分钟'}</time>
+  return <time dateTime={since}>{translate(minutes < 1 ? '不足 1 分钟' : minutes + ' 分钟')}</time>
 }
 
 export function HoldSummary({ order }: { order: OrderView }) {
@@ -54,9 +69,9 @@ export function HoldSummary({ order }: { order: OrderView }) {
   const oldest = holds[0]
   return oldest ? (
     <span className="hold-summary">
-      暂缓 {holds.length} 份 ·{' '}
+      {translate('暂缓')} {holds.length} {translate('份 ·')}{' '}
       <span className="whitespace-nowrap">
-        {holds.length > 1 && '最长 '}
+        {translate(holds.length > 1 && '最长 ')}
         <HoldTime since={oldest} />
       </span>
     </span>
@@ -68,26 +83,27 @@ export function Feedback({ api }: { api: Store }) {
   if (offline)
     return (
       <div role="alert">
-        门店主机失联 · 暂停交易，当前数据可能已过期
+        {translate('门店主机失联 · 暂停交易，当前数据可能已过期')}
         <button onClick={() => void refresh()}>
           <RefreshCw size={16} />
-          重新连接
+          {translate('重新连接')}
         </button>
       </div>
     )
   if (uncertain)
     return (
       <div role="alert">
-        {labels[uncertain.kind]}结果待查 · 请勿重复操作
+        {translate(labels[uncertain.kind])}
+        {translate('结果待查 · 请勿重复操作')}
         <button disabled={busy} onClick={() => void submit()}>
-          用原命令重试
+          {translate('用原命令重试')}
         </button>
       </div>
     )
   return error ? (
     <div role="alert">
-      {error}
-      <button onClick={api.clear}>知道了</button>
+      {translate(error)}
+      <button onClick={api.clear}>{translate('知道了')}</button>
     </div>
   ) : null
 }
@@ -114,7 +130,7 @@ export function Modal({
         <Dialog.Content className="modal" aria-describedby={undefined}>
           <div className="row">
             <Dialog.Title>{title}</Dialog.Title>
-            <Dialog.Close disabled={api.busy} aria-label="关闭">
+            <Dialog.Close disabled={api.busy} aria-label={translate('关闭')}>
               <X />
             </Dialog.Close>
           </div>

@@ -78,6 +78,20 @@ pnpm exec playwright test terminals.spec.ts
 
 Windows 开发监听限于 Store Core 的 src，避免依赖变化打断首次初始化。数据库启动在同一 SQLite 连接用 BEGIN IMMEDIATE 包住整个 Migrator 调用，确保建表和版本登记一起提交。不能在迁移内部另开事务或执行要求事务外运行的指令。即使进程退出，未提交的结构变化也应丢弃。回归测试在版本登记处注入失败，验证没有残留业务表且可再次启动。
 
+### M3.5 基础快单升级
+
+在 006_menu 后追加 `007_quick`，新增 quick_sessions 与会话、营业日关联和批次内唯一取餐号。保留历史会话、桌台、价格、回执与封存报表，旧单无取餐号。升级前核对待查命令、停服并备份一致副本。升级后重启本树 Store Core，所有终端加载匹配的新版本。若多个演示端口共用前端构建目录，分别检查各端口的 `/api/state` 是否返回 `capabilities.quickOrders: true`。仅替换静态页面可能令旧服务拒绝快单。保留原库和端口，按升级流程同步更新对应服务，刷新终端后复核。迁移失败回滚后查因再向前重试，禁止旧版直接使用新库。
+
+M3.6 在此基础上追加 `008_pickup`。核对 `/api/state` 同时返回 `capabilities.pickup` 和 `capabilities.quickOrders` 为 true。旧库活动快单保留号码，仅已送厨的活动 To Go 立即进入取餐台。升级前的已付单没有交付证据，保留原状。试用步骤见[取餐核验](m3-6-review.md)。单独复跑用 `pnpm shared`、`pnpm exec vitest run apps/store-core/test/pickup.test.ts`、`pnpm build`、`pnpm exec playwright test pickup.spec`。
+
+按[M3.5 手动核验](m3-5-review.md)试用。运行 `pnpm shared` 和 `pnpm exec vitest run apps/store-core/test/quick.test.ts apps/store-core/test/m3-time.test.ts`。构建后用 `pnpm exec playwright test quick.spec` 检查四档 Edge。完整验证用 `pnpm check`。仅对独立临时库做故障注入。
+
+### M3 菜单与逐位置扣还升级
+
+从 005 追加 `006_menu`，创建菜单版本、草稿、临时覆盖与整套换菜关联。旧扣还映射到位置 0、周期 1。保留所有既有份号、暂缓时间、金额和厨房任务。库存沿用总量，新营业日期的首次开日才重置临时或每日模式。先核对未决命令、停服、一致备份，再启动本树 Store Core。升级后刷新所有终端。版本登记失败回滚，排除故障后向前重试。没有自动降级。新交易发生后禁止覆盖旧备份。
+
+按[手动核验清单](m3-review.md)试用。激活工具链和安装依赖后运行 `pnpm shared`，再运行 `pnpm exec vitest run apps/store-core/test/m3 packages/pricing/test/menu`。仅在隔离的临时测试库注入故障。`pnpm test:e2e` 复跑 Edge 四档，`pnpm check` 复跑全套。
+
 ### M2.7 暂缓与叫起升级
 
 从 004 追加 `005_holds`，仅给 portions 增加可空的 `held_at`。数据库约束只允许未送份保留时间。旧份默认空值，不从浏览器历史勾选推断暂缓。升级前核对未决命令，停服并做一致备份。升级后刷新全部收银终端，核对历史应收和原付款。迁移登记失败会回滚新增列，排除故障后重新启动。
@@ -114,3 +128,25 @@ Store Core 启动时读取 `DINEHALO_APPROVAL_MODE`，默认 `relaxed`，另支�
 ## 新会话提示词
 
 > 请在当前 Orca 工作树核对 Git 根目录、分支、状态、工作树及最近提交。先读 AGENTS.md、README.md、docs/project-status.md、目标应用说明及相关 ADR 与规格。说明现状、风险和验收计划，随后在本树完成本次目标〔填写目标〕。优先补故障测试，运行 pnpm check 并同步规格和项目状态。只提交本次验证过的改动，不推送、不合并、不触碰其他工作树。
+
+## 预约联系方式
+
+M3.6.1 追加 `009_contacts`，不反推旧单完整号码。升级前停服并备份一致副本。启动后确认 `/api/state` 的 capabilities.contacts 为 true，所有收银终端加载匹配版本。不得把升级后的库交给旧服务写入。
+
+- Store Core 为每个库生成独立的同名 .contact-key 文件，例如 .local/dev/store.sqlite.contact-key。限制此目录访问，密钥须与数据库分开安全备份，均不可提交。恢复时停服，还原匹配的库和密钥，再重启。若密钥缺失、损坏或不匹配，服务禁用新号码录入与解密。不要重建密钥覆盖原件。遗失密钥且没有备份时无法找回完整号码。
+- 在工作树 .env 或 Store Core 进程环境设置 CONTACT_RETENTION_DAYS，默认 30，可填 0 至 3650 的整数，修改后重启生效。按交付或撤销后经过的 24 小时天数计算。到期后的下一次服务请求清理在线库号码和对应尾号。0 表示立即到期。缩短期限会影响旧记录，删除无法撤销。
+- 用 `pnpm shared`、`pnpm exec vitest run apps/store-core/test/contact.test.ts` 和构建后的 `pnpm exec playwright test pickup.spec` 复核。另见[处理边界](../decisions/0003-contact-data.md)与[试用步骤](m3-6-1-review.md)。
+
+## 门店与终端设置
+
+M3.7 追加 010_settings。先停服，保留升级前一致备份和匹配密钥，升级后查看 /api/state 的 settings[0]。尚未保存配置时版本为 0，沿用原门店和菜单。首次保存生成初始快照及新版本，之后由设置控制时区、营业窗口和税率覆盖。营业中的时区和切点到下一次开日才切换。版本恢复只恢复配置内容。退回旧程序须停服并恢复匹配的升级前备份，先核对升级后新增交易。
+
+语言、菜名、日期和时间偏好保存在浏览器当前站点。标签页优先使用各自会话偏好，新页面默认读取该站点最后保存的偏好。更换端口或清除浏览器存储可能恢复默认。只使用虚构的门店资料和小型 Logo，配置历史从 M3.8 起按需读取。
+
+### M3.8 升级与复跑
+
+先停服，保留数据库的一致备份及匹配的联系方式密钥。用副本启动 Store Core，核对迁移表中的 011_quality 和 /api/state 的当前设置、历史订单及日结。旧营业日缺少精确记录时以 ≈ 标示。若首页提示「请重新分配商品税率」，按[核验清单](m3-8-review.md)处理后再试单。回退时停服并恢复升级前的匹配备份，先核对升级后新增交易。
+
+日常 /api/state 仅含当前设置，GET /api/settings/history 返回 rows 和 logos，历史中的非空 logo 值为字典键。升级门店核心服务与收银终端后刷新页面。用 pnpm --filter @dinehalo/store-core test 复跑迁移及交易测试，再执行 pnpm check。故障注入仅用于临时测试库。
+
+执行 pnpm check 复跑全量检查。专项先执行 pnpm build，再执行 pnpm exec vitest run packages/pricing/test/settings.test.ts apps/store-core/test/settings.test.ts 与 pnpm exec playwright test settings.spec。参见[手动核验](m3-7-review.md)。

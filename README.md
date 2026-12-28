@@ -2,7 +2,17 @@
 
 面向北美中餐馆的本地优先收银系统。[M1](docs/specs/m1.md) 已在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。[M2](docs/specs/m2.md) 已通过[原 16 个场景](docs/specs/m2.md#m26-本机验收记录)及 [M2.7 新增的 5 项验收](docs/specs/m2.md#m27-按份暂缓恢复与立即叫起)，支持按份编辑、暂缓与叫起、分批送厨、已送改退、演示审批、共享库存和整单现金结账。详见[开发计划](docs/development/m2-plan.md)和[复跑步骤](docs/development/local.md#复跑-m27)。入口见[项目状态](docs/project-status.md)、[研发里程碑与首店验收](docs/roadmap.md)、[开发指南](docs/development/local.md)。
 
-**M3 门店菜单与定价 · 需求设计中**　[需求规格](docs/specs/m3.md) · [26 个待验收场景](docs/specs/m3-acceptance.md) · [开发计划](docs/development/m3-plan.md) · [Chowbus 菜单专题研究](docs/product/chowbus-menu.md)
+**M3 门店菜单与定价 · 本机演示**　[需求规格](docs/specs/m3.md) · [26 个验收场景](docs/specs/m3-acceptance.md) · [开发计划](docs/development/m3-plan.md) · [Chowbus 菜单专题研究](docs/product/chowbus-menu.md)
+
+[M3 手动核验清单](docs/development/m3-review.md) · 首次使用先从左侧「菜单管理」试算并激活 M3 样单。保留原演示菜单直到手动激活。旧 M1、M2 步骤按原演示菜单验证。
+
+**M3.5 基础快单 · 本机演示**　开启营业日后点「快单」，直接选择柜台外带或店内快餐。加入首份后发号，支持续点、送厨、现金结账与混合日结。[手动核验](docs/development/m3-5-review.md) · [需求规格](docs/specs/m3-5.md) · [验收 Q01–Q17](docs/specs/m3-5-acceptance.md) · [分步实施计划](docs/development/m3-5-plan.md)
+
+**M3.6 基础 Pick Up · 本机演示**　柜台与电话预约自取、独立取餐台、提前或到店收款、备好确认和防重复交付。[手动核验](docs/development/m3-6-review.md) · [需求规格](docs/specs/m3-6.md) · [验收 P01–P18](docs/specs/m3-6-acceptance.md) · [分步实施计划](docs/development/m3-6-plan.md)
+
+**M3.6.1 顾客联系方式 · 本机演示**　电话预约填写完整北美号码，柜台可选。取餐台可用完整号码或尾号找单，点击「联系顾客」经演示批准后查看、复制。仅使用虚构资料。[手动核验](docs/development/m3-6-1-review.md) · [规格](docs/specs/m3-6-1.md) · [验收](docs/specs/m3-6-1-acceptance.md) · [实施计划](docs/development/m3-6-1-plan.md)
+
+**M3.7 门店与终端设置 · 本机演示**　从左侧「设置」修改门店资料、时区、时段与税率，核对共享版本或调整本机语言和显示格式。[手动核验](docs/development/m3-7-review.md) · [规格](docs/specs/m3-7.md) · [验收](docs/specs/m3-7-acceptance.md) · [实施计划](docs/development/m3-7-plan.md)
 
 [项目术语表](docs/architecture/system-design.md#项目术语) · [客户安装与后台进程规划](docs/product/store-operations.md#客户安装与运行)
 
@@ -24,7 +34,9 @@ pnpm dev
 
 单独启动用 `pnpm dev:store` 或 `pnpm dev:pos`。端口冲突时在当前窗口设置 `$env:STORE_PORT='4311'` 和 `$env:POS_PORT='5174'`，两个应用用同一组值。也可以复制 .env.example 到根目录 .env。没有登录或设备认证，请保持本机回环访问。
 
-已有 M1 至 M2.6 库按顺序自动补齐迁移至 `005_holds`。原有未送份默认未暂缓。首次升级前停服并保留一致备份，旧版不支持直接使用升级后的库。迁移与恢复见[开发指南](docs/development/local.md#迁移与恢复)。
+**M3.8 质量收尾 · 本机演示**　[手动核验](docs/development/m3-8-review.md) · [规格](docs/specs/m3-8.md) · [验收](docs/specs/m3-8-acceptance.md) · [分步实施计划](docs/development/m3-8-plan.md)
+
+已有 M1 至 M3.7 库按顺序自动补齐迁移至 `011_quality`。升级后须另行保管[联系方式密钥](docs/development/local.md#预约联系方式)。原有未送份默认未暂缓。首次升级前停服并保留一致备份，旧版不支持直接使用升级后的库。迁移与恢复见[开发指南](docs/development/local.md#迁移与恢复)。
 
 ## 试用 M2.7 暂缓与叫起
 

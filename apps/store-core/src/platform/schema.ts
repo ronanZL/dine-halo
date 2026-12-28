@@ -13,8 +13,19 @@ import type {
   DiningSessionId,
   Version,
 } from '@dinehalo/domain-primitives'
-import type { Action, PortionView } from '@dinehalo/contracts'
+import type { Collection, Action, QuickMode, PortionView } from '@dinehalo/contracts'
 export interface Schema {
+  day_context: { day_id: BusinessDayId; zone: string; cutoff: number; estimated: number }
+  setting_logos: { id: Generated<number>; image: string }
+  settings: {
+    approvedBy: string
+    version: number
+    body: string
+    actor: string
+    at: string
+    terminal: string
+    reason: string
+  }
   stores: { id: StoreId; zh: string; en: string; zone: string; cutoff: number; tax_bps: number }
   tables: { id: TableId; seats: number }
   menu: { code: string; offer: string }
@@ -26,6 +37,10 @@ export interface Schema {
     report: string | null
   }
   sessions: { id: DiningSessionId; day_id: BusinessDayId; started: string; completed: string | null }
+  contacts: { order_id: OrderId; cipher: string; ended: string | null }
+  contact_store: { id: number; check_value: string }
+  pickups: Omit<Collection, 'contact'> & { order_id: OrderId }
+  quick_sessions: { session_id: DiningSessionId; day_id: BusinessDayId; pickup: number; mode: QuickMode }
   assignments: { session_id: DiningSessionId; table_id: TableId; released: string | null }
   orders: {
     id: OrderId
@@ -46,9 +61,26 @@ export interface Schema {
     held_at: string | null
     original_offer: string | null
   }
-  stock_pools: { id: string; remaining: number }
+  menu_draft: { id: number; version: number; revision: number; body: string }
+  menu_versions: { revision: number; body: string }
+  controls: { id: number; version: number; body: string }
+  swaps: { original: PortionId; order_id: OrderId; replacement: string | null; feedback: string }
+  stock_pools: {
+    id: string
+    remaining: number
+    version: Generated<number>
+    mode: Generated<string>
+    cycle: Generated<number>
+    quota: Generated<number>
+  }
   stock_links: { code: string; pool_id: string }
-  stock_debits: { portion_id: PortionId; pool_id: string; command_id: string }
+  stock_debits: {
+    position: number
+    cycle: number
+    portion_id: PortionId
+    pool_id: string
+    command_id: string
+  }
   kitchen_batches: { command_id: string; order_id: OrderId; batch_no: number; created: string }
   tasks: {
     snapshot: string
@@ -72,6 +104,7 @@ export interface Schema {
     replacement: string | null
   }
   stock_returns: {
+    position: number
     portion_id: PortionId
     command_id: string
     quantity: number

@@ -1,15 +1,19 @@
+import { isDeepStrictEqual } from 'node:util'
 import { adjustCheck } from '../billing/index.ts'
 import { issueTicket } from '../kitchen/index.ts'
 import { returnStock } from '../inventory/index.ts'
 import { demoManager, type Command, type ApprovalMode } from '@dinehalo/contracts'
 import type { OrderId, PortionId } from '@dinehalo/domain-primitives'
-import { InvalidChoice, price, type Offer, type PriceSnapshot } from '@dinehalo/pricing'
+import { catalog, current } from '../menu/index.ts'
+import { discounted, InvalidChoice, price, type Offer, type PriceSnapshot } from '@dinehalo/pricing'
 import { Rejected, requireRule } from '../../platform/errors.ts'
 import type { Tx } from '../../platform/schema.ts'
 
-export function quote(offer: Offer, choices: string[], taxBps: number) {
+export function quote(offer: Offer, choices: string[], taxBps: number, paths?: PriceSnapshot['paths']) {
   try {
-    return price(offer, choices, taxBps)
+    const s = price(offer, choices, taxBps)
+    if (paths) requireRule(isDeepStrictEqual(s.paths, paths), 'INVALID_CHOICES')
+    return s
   } catch (error) {
     if (error instanceof InvalidChoice) throw new Rejected('INVALID_CHOICES')
     throw error
@@ -46,12 +50,37 @@ export async function changePortion(
 ) {
   const row = await findPortion(tx, orderId, c.portionId)
   requireRule(row.status !== 'cancelled', 'INVALID_STATE')
-  if (row.status === 'unsent' && c.kind === 'cancelPortion') requireRule(!c.restock, 'INVALID_STATE')
+  if (row.status === 'unsent' && c.kind === 'cancelPortion')
+    requireRule(!c.restock && !c.swap && !c.kitchen, 'INVALID_STATE')
   const saved: PriceSnapshot = JSON.parse(row.snapshot)
   let updated = saved
+  if (c.kind === 'editPortion') requireRule(!c.paths || c.choices, 'INVALID_CHOICES')
   if (c.kind === 'editPortion' && c.choices !== undefined) {
     requireRule(row.original_offer, 'ORIGINAL_MENU_MISSING')
-    updated = quote(JSON.parse(row.original_offer), c.choices, saved.taxBps)
+    const offer: Offer = JSON.parse(row.original_offer)
+    const next = quote(offer, c.choices, saved.taxBps, c.paths)
+    if (offer.family)
+      for (const i of [0, 2]) {
+        if (row.status === 'sent' || saved.keep?.includes(i / 2 + 1))
+          requireRule(saved.choices[i]?.id === next.choices[i]?.id, 'WHOLE_SET')
+        if (saved.keep?.includes(i / 2 + 1))
+          requireRule(saved.choices[i + 1]?.id === next.choices[i + 1]?.id, 'WHOLE_SET')
+      }
+    const active = (await current(tx, at, await catalog(tx))).find((o) => o.code === saved.code)
+    if (active?.basis)
+      requireRule(
+        next.choices.every(
+          (o, i) =>
+            saved.choices[i]?.id === o.id ||
+            active.groups.some((g) => g.options.some((v) => v.id === o.id && !v.blocked)),
+        ),
+        'PAUSED',
+      )
+    try {
+      updated = discounted({ ...saved, ...next }, saved.deal)
+    } catch {
+      throw new Rejected('DISCOUNT_LOCK')
+    }
   }
   const seatNo = c.kind === 'editPortion' ? c.seatNo : row.seat_no
   const status = c.kind === 'cancelPortion' ? 'cancelled' : row.status
@@ -93,8 +122,35 @@ export async function changePortion(
       replacement: returning ? null : JSON.stringify(updated),
     })
     if (returning) {
-      if (c.restock) await returnStock(tx, row.id, c.commandId, c.restock)
-      portionChange.returned = c.restock ? 1 : 0
+      if (saved.choices.some((o) => o.pool)) {
+        requireRule(
+          c.kitchen && (!c.restock || c.kitchen.every((v) => v === 'unused')),
+          'NOT_UNPREPARED',
+        )
+        requireRule(c.swap || !Array.from<string>(c.kitchen).includes('keep'), 'WHOLE_SET')
+        if (c.swap) {
+          const debits = await tx
+            .selectFrom('stock_debits')
+            .select('position')
+            .where('portion_id', '=', row.id)
+            .execute()
+          requireRule(
+            c.kitchen.every((v, i) => v !== 'keep' || debits.some((d) => d.position === i + 1)),
+            'NO_DEBIT',
+          )
+          requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+          await tx
+            .insertInto('swaps')
+            .values({
+              order_id: orderId,
+              original: row.id,
+              replacement: null,
+              feedback: JSON.stringify(c.kitchen),
+            })
+            .execute()
+        }
+      } else requireRule(!c.swap, 'WHOLE_SET')
+      portionChange.returned = c.restock ? await returnStock(tx, row.id, c.commandId, c.restock) : 0
     }
     return { portionId: row.id, checkId: check.id, portionChange }
   }

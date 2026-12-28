@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads'
-import type { State, Result, ApprovalMode } from '@dinehalo/contracts'
+import type { State, Result, ApprovalMode, ContactResult, SettingsHistory } from '@dinehalo/contracts'
 import type { Job, Reply } from './worker.ts'
 export function connect(path: string, approvalMode: ApprovalMode = 'relaxed') {
   const ext = import.meta.filename.endsWith('.ts') ? 'ts' : 'js'
@@ -22,6 +22,8 @@ export function connect(path: string, approvalMode: ApprovalMode = 'relaxed') {
     if (r.error) p?.reject(Error(r.error))
     else p?.resolve(r.value)
   })
+  function call(job: Extract<Job, { kind: 'contact' }>): Promise<ContactResult>
+  function call(job: { kind: 'archive' }): Promise<SettingsHistory>
   function call(job: { kind: 'state' }): Promise<State>
   function call(job: Extract<Job, { kind: 'command' }>): Promise<Result>
   function call(job: { kind: 'health' | 'close' }): Promise<true>

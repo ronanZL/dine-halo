@@ -1,3 +1,4 @@
+import * as quality from './migrations/011-quality.ts'
 import Database from 'better-sqlite3'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -8,6 +9,11 @@ import * as local from './migrations/001-local.ts'
 import * as portions from './migrations/002-portions.ts'
 import * as batches from './migrations/003-batches.ts'
 import * as adjustments from './migrations/004-adjustments.ts'
+import * as settings from './migrations/010-settings.ts'
+import * as contacts from './migrations/009-contacts.ts'
+import * as pickup from './migrations/008-pickup.ts'
+import * as quick from './migrations/007-quick.ts'
+import * as menu from './migrations/006-menu.ts'
 import * as holds from './migrations/005-holds.ts'
 import { seedDemo } from './demo.ts'
 export async function initialize(path: string) {
@@ -29,6 +35,12 @@ export async function initialize(path: string) {
             '003_batches': batches,
             '004_adjustments': adjustments,
             '005_holds': holds,
+            '006_menu': menu,
+            '007_quick': quick,
+            '008_pickup': pickup,
+            '009_contacts': contacts,
+            '010_settings': settings,
+            '011_quality': quality,
           }
         },
       },
