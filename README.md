@@ -2,6 +2,8 @@
 
 面向北美中餐馆的本地优先收银系统。[M1](docs/specs/m1.md) 已在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。[M2](docs/specs/m2.md) 已通过[16 个场景的本机开发验收](docs/specs/m2.md#m26-本机验收记录)，支持按份编辑、分批送厨、已送改退、演示审批、共享库存和整单现金结账。详见[开发计划](docs/development/m2-plan.md)和[复跑步骤](docs/development/local.md#复跑-m26)。入口见[项目状态](docs/project-status.md)、[研发里程碑与首店验收](docs/roadmap.md)、[开发指南](docs/development/local.md)。
 
+**M3 门店菜单与定价 · 需求设计中**　[需求规格](docs/specs/m3.md) · [26 个待验收场景](docs/specs/m3-acceptance.md) · [开发计划](docs/development/m3-plan.md) · [Chowbus 菜单专题研究](docs/product/chowbus-menu.md)
+
 [项目术语表](docs/architecture/system-design.md#项目术语) · [客户安装与后台进程规划](docs/product/store-operations.md#客户安装与运行)
 
 DineHalo 是整套收银系统。主收银机可兼作门店主机，承担门店服务器角色，同时运行收银终端（POS Terminal）和门店核心服务（Store Core）。副收银机计划连接同一套 Store Core。云端核心服务（Cloud Core）部署在云端。
