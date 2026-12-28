@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { X, RefreshCw } from 'lucide-react'
 import type { Action, OrderView } from '@dinehalo/contracts'
@@ -30,12 +30,39 @@ export const labels: Record<Action, string> = {
   cancelEmpty: '撤销空桌',
   add: '添加菜品',
   editPortion: '编辑菜品',
+  holdPortion: '暂缓送厨',
+  resumePortion: '恢复送厨',
+  firePortion: '立即叫起',
   cancelPortion: '撤销菜品',
   cancelSent: '撤销已送订单',
   cancelDraft: '撤销未送订单',
   send: '提交厨房',
   cash: '现金结账',
 }
+export function HoldTime({ since }: { since: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000)
+    return () => clearInterval(timer)
+  }, [])
+  const minutes = Math.floor((now - Date.parse(since)) / 60000)
+  return <time dateTime={since}>{minutes < 1 ? '不足 1 分钟' : minutes + ' 分钟'}</time>
+}
+
+export function HoldSummary({ order }: { order: OrderView }) {
+  const holds = order.portions.flatMap((p) => (p.heldAt ? [p.heldAt] : [])).sort()
+  const oldest = holds[0]
+  return oldest ? (
+    <span className="hold-summary">
+      暂缓 {holds.length} 份 ·{' '}
+      <span className="whitespace-nowrap">
+        {holds.length > 1 && '最长 '}
+        <HoldTime since={oldest} />
+      </span>
+    </span>
+  ) : null
+}
+
 export function Feedback({ api }: { api: Store }) {
   const { offline, error, uncertain, busy, refresh, submit } = api
   if (offline)

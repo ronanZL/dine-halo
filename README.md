@@ -1,6 +1,6 @@
 # DineHalo · 北美中餐 POS
 
-面向北美中餐馆的本地优先收银系统。[M1](docs/specs/m1.md) 已在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。[M2](docs/specs/m2.md) 已通过[16 个场景的本机开发验收](docs/specs/m2.md#m26-本机验收记录)，支持按份编辑、分批送厨、已送改退、演示审批、共享库存和整单现金结账。详见[开发计划](docs/development/m2-plan.md)和[复跑步骤](docs/development/local.md#复跑-m26)。入口见[项目状态](docs/project-status.md)、[研发里程碑与首店验收](docs/roadmap.md)、[开发指南](docs/development/local.md)。
+面向北美中餐馆的本地优先收银系统。[M1](docs/specs/m1.md) 已在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。[M2](docs/specs/m2.md) 已通过[原 16 个场景](docs/specs/m2.md#m26-本机验收记录)及 [M2.7 新增的 5 项验收](docs/specs/m2.md#m27-按份暂缓恢复与立即叫起)，支持按份编辑、暂缓与叫起、分批送厨、已送改退、演示审批、共享库存和整单现金结账。详见[开发计划](docs/development/m2-plan.md)和[复跑步骤](docs/development/local.md#复跑-m27)。入口见[项目状态](docs/project-status.md)、[研发里程碑与首店验收](docs/roadmap.md)、[开发指南](docs/development/local.md)。
 
 **M3 门店菜单与定价 · 需求设计中**　[需求规格](docs/specs/m3.md) · [26 个待验收场景](docs/specs/m3-acceptance.md) · [开发计划](docs/development/m3-plan.md) · [Chowbus 菜单专题研究](docs/product/chowbus-menu.md)
 
@@ -24,7 +24,13 @@ pnpm dev
 
 单独启动用 `pnpm dev:store` 或 `pnpm dev:pos`。端口冲突时在当前窗口设置 `$env:STORE_PORT='4311'` 和 `$env:POS_PORT='5174'`，两个应用用同一组值。也可以复制 .env.example 到根目录 .env。没有登录或设备认证，请保持本机回环访问。
 
-已有 M1 至 M2.3 库自动补齐 `002_portions`、`003_batches` 和 `004_adjustments` 迁移。首次升级前停服并保留一致备份，旧版不支持直接使用升级后的库。迁移与恢复见[开发指南](docs/development/local.md#迁移与恢复)。
+已有 M1 至 M2.6 库按顺序自动补齐迁移至 `005_holds`。原有未送份默认未暂缓。首次升级前停服并保留一致备份，旧版不支持直接使用升级后的库。迁移与恢复见[开发指南](docs/development/local.md#迁移与恢复)。
+
+## 试用 M2.7 暂缓与叫起
+
+1. 开启营业日并开一张空桌。加 T01 茉莉花茶，再给 2 号座加 C12 蛋花汤、白饭。点订单中第 2 份，选「暂缓送厨」。预计 $15.45，提交厨房只送茶，应收 $2.50。
+2. 刷新或在另一标签页打开同桌。桌台和订单明细可见暂缓数量和等待时间。再加 A01 素春卷，全选未送并确认，只有春卷进入第 2 批。应收 $7.45，现金结账仍禁用。
+3. 「恢复到待送」只解除暂缓，可按常规勾选送厨。也可在暂缓时直接点「立即叫起」，核对桌号、份号、座位、选项和金额后「确认叫起」。该份单独进入第 3 批，应收 $20.40，可以结账。余量不足时保留暂缓，可继续核对或撤销。
 
 ## 操作一笔堂食
 

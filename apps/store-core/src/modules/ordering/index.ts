@@ -14,7 +14,7 @@ import { createBatch, queueTasks } from '../kitchen/index.ts'
 import { addBatch, cash, cancelCheck } from '../billing/index.ts'
 import { finish } from '../dining/index.ts'
 import { transition } from './domain/order.ts'
-import { changePortion } from './portion.ts'
+import { changePortion, findPortion } from './portion.ts'
 export type { PortionChange } from './portion.ts'
 import { add } from './add.ts'
 
@@ -102,34 +102,63 @@ export async function updateOrder(
       await finish(tx, order.session_id, at)
       break
     }
+    case 'holdPortion':
+    case 'resumePortion': {
+      const row = await findPortion(tx, order.id, c.portionId)
+      const hold = c.kind === 'holdPortion'
+      requireRule(row.status === 'unsent', 'INVALID_STATE')
+      requireRule(hold ? row.held_at === null : row.held_at !== null, 'INVALID_STATE')
+      await tx
+        .updateTable('portions')
+        .set({ held_at: hold ? at : null })
+        .where('id', '=', row.id)
+        .execute()
+      return { ...receipt, portionId: row.id }
+    }
     case 'editPortion':
     case 'cancelPortion':
       return { ...receipt, ...(await changePortion(tx, order.id, c, at, mode)) }
     case 'add':
       return { ...receipt, portionId: await add(tx, order.id, c) }
+    case 'firePortion':
     case 'send': {
       // Legacy send requests without an explicit selection may only replay a saved receipt.
-      requireRule(c.portionIds, 'SELECTION_REQUIRED')
-      requireRule(c.portionIds.length, 'EMPTY')
-      requireRule(new Set(c.portionIds).size === c.portionIds.length, 'DUPLICATE_PORTION')
+      const selection = c.kind === 'send' ? c.portionIds : [c.portionId]
+      requireRule(selection, 'SELECTION_REQUIRED')
+      requireRule(selection.length, 'EMPTY')
+      requireRule(new Set(selection).size === selection.length, 'DUPLICATE_PORTION')
       const lines = await tx
         .selectFrom('items as i')
         .innerJoin('portions as p', 'p.item_id', 'i.id')
-        .select(['p.id', 'p.total', 'p.status', 'p.snapshot', 'p.seat_no', 'i.code'])
+        .select(['p.id', 'p.total', 'p.status', 'p.snapshot', 'p.seat_no', 'p.held_at', 'i.code'])
         .where('i.order_id', '=', order.id)
-        .where('p.id', 'in', c.portionIds as PortionId[])
+        .where('p.id', 'in', selection as PortionId[])
         .orderBy(sql`p.rowid`)
         .execute()
-      requireRule(lines.length === c.portionIds.length, 'NOT_FOUND')
+      requireRule(lines.length === selection.length, 'NOT_FOUND')
       requireRule(
         lines.every((p) => p.status === 'unsent'),
         'INVALID_STATE',
       )
+      if (c.kind === 'send')
+        requireRule(
+          lines.every((p) => p.held_at === null),
+          'PORTION_HELD',
+        )
+      else
+        requireRule(
+          lines.every((p) => p.held_at !== null),
+          'INVALID_STATE',
+        )
       const batchNo = await createBatch(tx, order.id, c.commandId, at)
       await debit(tx, c.commandId, lines)
       await queueTasks(tx, order.id, lines, c.commandId, at)
       const portionIds = lines.map((p) => p.id)
-      await tx.updateTable('portions').set({ status: 'sent' }).where('id', 'in', portionIds).execute()
+      await tx
+        .updateTable('portions')
+        .set({ status: 'sent', held_at: null })
+        .where('id', 'in', portionIds)
+        .execute()
       const checkId = await addBatch(
         tx,
         order.id,

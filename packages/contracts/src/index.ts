@@ -67,6 +67,9 @@ export const CommandSchema = T.Union([
   T.Object({ ...order, kind: T.Literal('cancelSent'), ...authorization }, strict),
   T.Object({ ...order, kind: T.Literal('cancelDraft') }, strict),
   // Legacy requests without IDs can only replay an existing success.
+  T.Object({ ...order, kind: T.Literal('holdPortion'), portionId: id }, strict),
+  T.Object({ ...order, kind: T.Literal('resumePortion'), portionId: id }, strict),
+  T.Object({ ...order, kind: T.Literal('firePortion'), portionId: id }, strict),
   T.Object({ ...order, kind: T.Literal('send'), portionIds: T.Optional(T.Array(id)) }, strict),
   T.Object({ ...order, kind: T.Literal('cancelEmpty') }, strict),
   T.Object(
@@ -107,6 +110,7 @@ export const messages = {
   NOT_UNPREPARED: '仅确认未制作时可返还',
   NO_DEBIT: '原份没有扣减记录，无法返还',
   INVALID_STATE: '当前状态不允许操作',
+  PORTION_HELD: '本批含暂缓菜品，请先恢复或单独叫起',
   EMPTY: '请选择待送菜品',
   SELECTION_REQUIRED: '请刷新收银终端并确认本批菜品',
   DUPLICATE_PORTION: '本批包含重复份号，请重新选择',
@@ -153,6 +157,7 @@ export type PortionView = PriceSnapshot & {
   id: PortionId
   itemId: OrderItemId
   seatNo: number | null
+  heldAt: string | null
   status: 'unsent' | 'sent' | 'cancelled'
   offer: Offer | null
   canRestock: boolean

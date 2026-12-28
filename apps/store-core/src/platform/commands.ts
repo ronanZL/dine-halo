@@ -72,7 +72,9 @@ export async function execute(
         ...('reason' in c ? { reason: c.reason?.trim() } : {}),
         ...('approvedBy' in c ? { approvedBy: c.approvedBy } : {}),
         ...(c.kind === 'cancelPortion' ? { restock: c.restock } : {}),
-        ...('portionId' in c || c.kind === 'cancelSent' ? { approvalMode: mode } : {}),
+        ...(c.kind === 'editPortion' || c.kind === 'cancelPortion' || c.kind === 'cancelSent'
+          ? { approvalMode: mode }
+          : {}),
         ...receipt,
       })
       await tx

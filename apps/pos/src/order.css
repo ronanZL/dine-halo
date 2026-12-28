@@ -160,6 +160,33 @@ details[open] summary:after {
   height: 22px;
   accent-color: var(--green);
 }
+.hold-summary,
+.hold-time {
+  display: block;
+  font-weight: 600;
+  font-size: 14px;
+  color: #854308;
+}
+.hold-summary {
+  border-radius: 8px;
+  background: #fff2d6;
+  padding: 6px 9px;
+}
+.held-line {
+  margin: 6px 0;
+  background: #fffbf2;
+  border-left: 3px solid #d88b24;
+  border-radius: 8px;
+  padding: 0 10px 10px;
+}
+.held-line .line {
+  border-bottom: 0;
+}
+.hold-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
 .batch-bar {
   color: var(--green);
   background: var(--pale);

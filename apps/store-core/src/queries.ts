@@ -25,6 +25,7 @@ export async function snapshot(db: Tx, approvalMode: ApprovalMode): Promise<Stat
       'p.snapshot',
       'p.original_offer',
       'p.status',
+      'p.held_at',
       'p.seat_no',
       'i.order_id as orderId',
     ])
@@ -57,6 +58,7 @@ export async function snapshot(db: Tx, approvalMode: ApprovalMode): Promise<Stat
       itemId: p.itemId,
       seatNo: p.seat_no,
       status: p.status,
+      heldAt: p.held_at,
       canRestock: o.status === 'sent' && p.status === 'sent' && p.pool_id !== null,
       offer:
         (p.status === 'unsent' || (p.status === 'sent' && o.status === 'sent')) && p.original_offer

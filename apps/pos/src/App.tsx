@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import type { State } from '@dinehalo/contracts'
 import { useStore, type Store } from './api.ts'
-import { Feedback, Modal, money, time, useNav, labels, activeOrder } from './ui.tsx'
+import { Feedback, Modal, money, time, useNav, labels, activeOrder, HoldSummary } from './ui.tsx'
 import { Order } from './Order.tsx'
 import { Records } from './Records.tsx'
 const sections = [
@@ -196,6 +196,7 @@ function Floor({ api, state, clear }: { api: Store; state: State; clear: () => v
                     <b className="text-xl">{money(current.total)}</b>
                     <small>预计总额 · 未送 {current.unsentCount} 份</small>
                     <span>应收 {money(current.check?.due ?? 0)}</span>
+                    <HoldSummary order={current} />
                   </>
                 ) : (
                   <span className="free">空闲</span>

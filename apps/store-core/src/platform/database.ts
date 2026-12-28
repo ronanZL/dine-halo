@@ -8,6 +8,7 @@ import * as local from './migrations/001-local.ts'
 import * as portions from './migrations/002-portions.ts'
 import * as batches from './migrations/003-batches.ts'
 import * as adjustments from './migrations/004-adjustments.ts'
+import * as holds from './migrations/005-holds.ts'
 import { seedDemo } from './demo.ts'
 export async function initialize(path: string) {
   mkdirSync(dirname(path), { recursive: true })
@@ -27,6 +28,7 @@ export async function initialize(path: string) {
             '002_portions': portions,
             '003_batches': batches,
             '004_adjustments': adjustments,
+            '005_holds': holds,
           }
         },
       },

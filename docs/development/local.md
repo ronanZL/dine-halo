@@ -44,6 +44,19 @@ better-sqlite3 13.2.0 随包提供 Windows x64 预编译件。工作区跳过 pn
 - `GET /api/health` 探测 Worker，`GET /api/state` 读取一致快照，`POST /api/commands` 接受 contracts 中的严格联合类型，`/api/events` 仅通知刷新。Store Core 返回查询投影。400 检查输入，409 按业务错误码核对状态，500 查看失败审计，503 或回执丢失须用原命令核对。命令 ID 同时关联终端和参数，重试保留全部字段。未经校验的格式错误只进入请求诊断。
 - 新功能先查规则、明确成功和故障场景，再加测试与契约。交易测试用真实 SQLite，至少检验重试、同号异参、并发、部分写入与恢复。UI 跑真实链路，原型 smoke 不能替代正式验收。
 
+### 复跑 M2.7
+
+激活工具链后运行以下命令。使用本工作树的临时数据库和回环端口，保留现有开发库。
+
+```powershell
+pnpm shared
+pnpm --filter @dinehalo/store-core test
+pnpm build
+pnpm exec playwright test -g "M2.7"
+```
+
+`holds.test.ts` 覆盖 H1–H5。`terminals.spec.ts` 用两个标签页验证暂缓、换端、刷新追加、全选、过期确认和回执丢失后重试。第二端的测试时钟调到暂缓开始后 7 分钟，用于核对等待提示。四档截图在 `test-results`，查看 `floor.png`、`held.png`、`fire.png`。完整回归运行 `pnpm check`。
+
 ### 复跑 M2.6
 
 在当前工作树根激活工具链后运行 `pnpm check`，会重新构建共享包和应用，并运行全部测试。只复查升级或双端冲突时可分别使用下面的专项命令。测试在本树 `.local/test` 创建虚构数据库，Edge 使用独立回环端口，无须启动 `pnpm dev` 或重置现有试用库。
@@ -64,6 +77,12 @@ pnpm exec playwright test terminals.spec.ts
 首次只有 001_local。后续发布先停写并做一致性备份，验证空库、上一版本带数据升级、失败中断、重复启动和历史金额。禁止直接复制开放写入的 WAL 主文件作备份。升级失败先停写，核对迁移状态并用副本验证恢复。新交易产生后禁止回滚覆盖，需单独补偿或前向修复。M1 没有自动备份和降级工具。
 
 Windows 开发监听限于 Store Core 的 src，避免依赖变化打断首次初始化。数据库启动在同一 SQLite 连接用 BEGIN IMMEDIATE 包住整个 Migrator 调用，确保建表和版本登记一起提交。不能在迁移内部另开事务或执行要求事务外运行的指令。即使进程退出，未提交的结构变化也应丢弃。回归测试在版本登记处注入失败，验证没有残留业务表且可再次启动。
+
+### M2.7 暂缓与叫起升级
+
+从 004 追加 `005_holds`，仅给 portions 增加可空的 `held_at`。数据库约束只允许未送份保留时间。旧份默认空值，不从浏览器历史勾选推断暂缓。升级前核对未决命令，停服并做一致备份。升级后刷新全部收银终端，核对历史应收和原付款。迁移登记失败会回滚新增列，排除故障后重新启动。
+
+`GET /api/state` 的 `heldAt` 由 Store Core 写入，`unsentCount` 包含暂缓份。普通 `send` 带入暂缓份会收到 `PORTION_HELD`，订单版本过期则先报 `VERSION_CONFLICT`。刷新核对后重新选择。叫起结果待查时用原命令重试，不要先恢复再送。
 
 ### M2.2 逐份改菜升级
 

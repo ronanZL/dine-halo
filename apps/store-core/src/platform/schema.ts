@@ -43,6 +43,7 @@ export interface Schema {
     tax: number
     seat_no: number | null
     status: PortionView['status']
+    held_at: string | null
     original_offer: string | null
   }
   stock_pools: { id: string; remaining: number }

@@ -197,7 +197,12 @@ export function PortionEditor({
       ) : (
         <>
           <small>
-            {line.en} · {sent ? '已送厨 · ' + modeLabels[mode] + '模式' : '未送厨'}
+            {line.en} ·{' '}
+            {sent
+              ? '已送厨 · ' + modeLabels[mode] + '模式'
+              : line.heldAt
+                ? '暂缓中 · 修改后仍暂缓'
+                : '未送厨'}
           </small>
           <fieldset className="my-4" disabled={disabled || stale}>
             <Seats count={seats} value={seatNo} select={setSeat} />
@@ -216,6 +221,9 @@ export function PortionEditor({
               <h2>{money(total)}</h2>
             </div>
           )}
+          {!sent && !line.heldAt && !stale && (changed || seatNo !== line.seatNo) && (
+            <small>如需暂缓，请先保存修改。</small>
+          )}
           <div className="row">
             <button
               className="warning px-2"
@@ -225,6 +233,26 @@ export function PortionEditor({
               <Trash2 size={18} />
               {sent ? '退菜' : '撤销此份'}
             </button>
+            {!sent && !line.heldAt && (
+              <button
+                className="secondary"
+                disabled={disabled || stale || changed || seatNo !== line.seatNo}
+                onClick={async () => {
+                  if (
+                    await api.submit({
+                      kind: 'holdPortion',
+                      dayId: order.dayId,
+                      orderId: order.id,
+                      version,
+                      portionId,
+                    })
+                  )
+                    close()
+                }}
+              >
+                暂缓送厨
+              </button>
+            )}
             <button
               className="primary"
               disabled={disabled || stale || (!changed && seatNo === line.seatNo)}

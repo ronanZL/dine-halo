@@ -25,6 +25,18 @@ export type PortionChange = {
   returned?: number
 }
 
+export async function findPortion(tx: Tx, orderId: OrderId, portionId: string) {
+  const row = await tx
+    .selectFrom('portions as p')
+    .innerJoin('items as i', 'p.item_id', 'i.id')
+    .selectAll('p')
+    .where('i.order_id', '=', orderId)
+    .where('p.id', '=', portionId as PortionId)
+    .executeTakeFirst()
+  requireRule(row, 'NOT_FOUND')
+  return row
+}
+
 export async function changePortion(
   tx: Tx,
   orderId: OrderId,
@@ -32,14 +44,7 @@ export async function changePortion(
   at: string,
   mode: ApprovalMode,
 ) {
-  const row = await tx
-    .selectFrom('portions as p')
-    .innerJoin('items as i', 'p.item_id', 'i.id')
-    .selectAll('p')
-    .where('i.order_id', '=', orderId)
-    .where('p.id', '=', c.portionId as PortionId)
-    .executeTakeFirst()
-  requireRule(row, 'NOT_FOUND')
+  const row = await findPortion(tx, orderId, c.portionId)
   requireRule(row.status !== 'cancelled', 'INVALID_STATE')
   if (row.status === 'unsent' && c.kind === 'cancelPortion') requireRule(!c.restock, 'INVALID_STATE')
   const saved: PriceSnapshot = JSON.parse(row.snapshot)
@@ -55,6 +60,7 @@ export async function changePortion(
     .set({
       seat_no: seatNo,
       status,
+      held_at: status === 'cancelled' ? null : row.held_at,
       snapshot: JSON.stringify(updated),
       total: updated.total,
       tax: updated.tax,

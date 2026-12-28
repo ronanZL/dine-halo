@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ArrowLeft, ChefHat, Banknote, Plus, Pencil } from 'lucide-react'
 import type { OrderView, State } from '@dinehalo/contracts'
 import { price, type Offer } from '@dinehalo/pricing'
-import { money, Modal, useNav } from './ui.tsx'
+import { money, Modal, useNav, HoldTime, HoldSummary } from './ui.tsx'
 import type { Store } from './api.ts'
 import { Seats, Choices, PortionEditor, seatLabel } from './PortionEditor.tsx'
 type Props = { order: OrderView; state: State; api: Store; notify: (message: string) => void }
@@ -18,7 +18,12 @@ export function Lines({
   edit?: (id: string) => void
   showCancelled?: boolean
   only?: string[]
-  selection?: { ids: string[]; toggle: (id: string) => void }
+  selection?: {
+    ids: string[]
+    toggle: (id: string) => void
+    resume: (id: string) => void
+    fire: (id: string) => void
+  }
 }) {
   return (
     <>
@@ -32,6 +37,7 @@ export function Lines({
           const cancelled = line.status === 'cancelled'
           if (cancelled && !showCancelled) return null
           const editable = edit && !cancelled && selection
+          const ready = line.status === 'unsent' && !line.heldAt
           const content = (
             <>
               <span className="row">
@@ -45,6 +51,11 @@ export function Lines({
                 {line.choices.map((o) => o.zh + (o.extra ? ' +' + money(o.extra) : '')).join(' · ')}
               </span>
               {line.tax > 0 && <small>含税 {money(line.tax)}</small>}
+              {line.heldAt && (
+                <span className="hold-time">
+                  已暂缓 <HoldTime since={line.heldAt} />
+                </span>
+              )}
               <span className="row mt-2">
                 <span className="badge">{seatLabel(line.seatNo)}</span>
                 {editable ? (
@@ -59,8 +70,8 @@ export function Lines({
             </>
           )
           return editable ? (
-            <div className={line.status === 'unsent' ? 'send-line' : ''} key={line.id}>
-              {line.status === 'unsent' && (
+            <div className={ready ? 'send-line' : line.heldAt ? 'held-line' : ''} key={line.id}>
+              {ready && (
                 <label>
                   <input
                     type="checkbox"
@@ -77,6 +88,24 @@ export function Lines({
               >
                 {content}
               </button>
+              {line.heldAt && (
+                <div className="hold-actions">
+                  <button
+                    className="secondary"
+                    aria-label={'恢复第 ' + (i + 1) + ' 份'}
+                    onClick={() => selection.resume(line.id)}
+                  >
+                    恢复到待送
+                  </button>
+                  <button
+                    className="primary"
+                    aria-label={'立即叫起第 ' + (i + 1) + ' 份'}
+                    onClick={() => selection.fire(line.id)}
+                  >
+                    立即叫起
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div key={line.id} className="line">
@@ -92,19 +121,20 @@ export function Order({ order, state, api, notify }: Props) {
   const [seatNo, setSeat] = useState<number | null>(null)
   const [editing, setEditing] = useState<{ portionId: string; version: number }>()
   const [confirmation, setConfirmation] = useState<{
-    kind: 'send' | 'cash' | 'cancelDraft' | 'cancelSent'
+    kind: 'send' | 'firePortion' | 'cash' | 'cancelDraft' | 'cancelSent'
     ids?: string[]
     version: number
   }>()
   const dialog = confirmation?.kind
+  const sending = dialog === 'send' || dialog === 'firePortion'
   const stale = confirmation && confirmation.version !== order.version
   const seats = state.tables.find((t) => t.id === order.tableId)!.seats
   const count = order.portions.filter((p) => p.status !== 'cancelled').length
   const [cash, setCash] = useState('')
   const go = useNav((s) => s.go)
   const [excluded, setExcluded] = useState<string[]>([])
-  const unsent = order.portions.filter((p) => p.status === 'unsent')
-  const selected = unsent.filter((p) => !excluded.includes(p.id)).map((p) => p.id)
+  const ready = order.portions.filter((p) => p.status === 'unsent' && !p.heldAt)
+  const selected = ready.filter((p) => !excluded.includes(p.id)).map((p) => p.id)
   const toggle = (id: string) =>
     setExcluded((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]))
   const batch = order.portions.filter((p) => confirmation?.ids?.includes(p.id))
@@ -117,7 +147,7 @@ export function Order({ order, state, api, notify }: Props) {
     const shared = (poolSizes.get(item.poolId)?.length ?? 0) > 1
     return (shared ? '共享余 ' : '余 ') + item.remaining + ' 份'
   }
-  const waiting = unsent.length > 0
+  const waiting = order.unsentCount > 0
   const hasBill = !!order.check
   const ref = { dayId: order.dayId, orderId: order.id, version: order.version }
   const disabled = api.busy || api.offline || !!api.uncertain
@@ -144,6 +174,10 @@ export function Order({ order, state, api, notify }: Props) {
         notify(order.tableId + ' 未送订单已撤销')
         go('floor')
       }
+    } else if (dialog === 'firePortion') {
+      const portionId = confirmation?.ids?.[0]
+      if (portionId && (await api.submit({ ...ref, kind: 'firePortion', portionId })))
+        setConfirmation(undefined)
     } else if (dialog === 'send') {
       if (
         confirmation?.ids &&
@@ -152,7 +186,7 @@ export function Order({ order, state, api, notify }: Props) {
         setConfirmation(undefined)
         setExcluded([])
       }
-    } else if (order.check && !waiting) {
+    } else if (dialog === 'cash' && order.check && !waiting) {
       const result = await api.submit({ ...ref, kind: 'cash', checkId: order.check.id, tendered })
       if (result) {
         notify(order.tableId + ' 已结清 · 收到 ' + money(tendered) + ' · 找零 ' + money(result.change!))
@@ -215,18 +249,17 @@ export function Order({ order, state, api, notify }: Props) {
         <div className="row">
           <h2>订单明细</h2>
           <small>
-            共 {count} 份 · 未送 {unsent.length}
+            共 {count} 份 · 未送 {order.unsentCount}
           </small>
         </div>
-        {waiting && (
+        <HoldSummary order={order} />
+        {ready.length > 0 && (
           <div className="row batch-bar">
             <b>本批选中 {selected.length} 份</b>
             <button
-              onClick={() =>
-                setExcluded(selected.length === unsent.length ? unsent.map((p) => p.id) : [])
-              }
+              onClick={() => setExcluded(selected.length === ready.length ? ready.map((p) => p.id) : [])}
             >
-              {selected.length === unsent.length ? '取消全选' : '全选未送'}
+              {selected.length === ready.length ? '取消全选' : '全选未送'}
             </button>
           </div>
         )}
@@ -262,7 +295,15 @@ export function Order({ order, state, api, notify }: Props) {
           )}
           <Lines
             order={order}
-            selection={{ ids: selected, toggle }}
+            selection={{
+              ids: selected,
+              toggle,
+              resume: (portionId) => void api.submit({ ...ref, kind: 'resumePortion', portionId }),
+              fire: (id) => {
+                api.clear()
+                setConfirmation({ kind: 'firePortion', version: order.version, ids: [id] })
+              },
+            }}
             edit={(portionId) => {
               api.clear()
               setEditing({ portionId, version: order.version })
@@ -357,8 +398,11 @@ export function Order({ order, state, api, notify }: Props) {
           title={
             dialog === 'cancelDraft'
               ? '撤销未送订单 · ' + order.tableId
-              : dialog === 'send'
-                ? order.tableId + ' · 确认送厨 · 第 ' + nextBatch + ' 批'
+              : sending
+                ? order.tableId +
+                  (dialog === 'send' ? ' · 确认送厨 · 第 ' : ' · 立即叫起 · 第 ') +
+                  nextBatch +
+                  ' 批'
                 : '现金结账 · ' + order.tableId
           }
           close={() => setConfirmation(undefined)}
@@ -368,7 +412,7 @@ export function Order({ order, state, api, notify }: Props) {
           )}
           {dialog === 'cancelDraft' ? (
             <p className="py-6">全部菜品均已撤销。确认释放桌台并保留撤销记录？</p>
-          ) : dialog === 'send' ? (
+          ) : sending ? (
             <div className="my-5">
               <Lines order={order} only={batch.map((p) => p.id)} />
               <div className="row mt-4">
@@ -414,11 +458,17 @@ export function Order({ order, state, api, notify }: Props) {
             disabled={
               disabled ||
               stale ||
-              (dialog === 'cash' ? waiting || tendered < due : dialog === 'send' && !batch.length)
+              (dialog === 'cash' ? waiting || tendered < due : sending && !batch.length)
             }
             onClick={() => void confirm()}
           >
-            {dialog === 'cancelDraft' ? '确认关桌' : dialog === 'send' ? '确认提交' : '确认收款'}
+            {dialog === 'cancelDraft'
+              ? '确认关桌'
+              : dialog === 'send'
+                ? '确认提交'
+                : dialog === 'firePortion'
+                  ? '确认叫起'
+                  : '确认收款'}
           </button>
         </Modal>
       )}
