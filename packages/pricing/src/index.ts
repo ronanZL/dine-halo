@@ -3,6 +3,7 @@ import { cents, type Money } from '@dinehalo/domain-primitives'
 import { taxCents } from './settings.ts'
 export * from './settings.ts'
 export * from './menu.ts'
+export * from './shares.ts'
 export type Option = {
   ref?: string
   pool?: string
@@ -179,3 +180,4 @@ export function discounted(line: PriceSnapshot, deal?: Deal, share?: number): Pr
     total: cents(net + tax),
   }
 }
+export { checkTargets, frozenCheckTotals } from './allocation.ts'

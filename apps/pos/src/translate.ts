@@ -7,6 +7,7 @@ export function t<T>(value: T): T {
     return value
   if (lang === 'tw') return value.replace(/[\u4e00-\u9fff]/g, (ch) => traditional[ch] ?? ch) as T
   return value
+    .replace(/(\d+) 号座/g, 'Seat $1')
     .replace(/已确认(?= ·|$)/, ' · Confirmed')
     .replace('必选 1 项', 'Choose one')
     .replace('外带 To Go', 'To Go')

@@ -3,7 +3,7 @@ import { adjustCheck } from '../billing/index.ts'
 import { issueTicket } from '../kitchen/index.ts'
 import { returnStock } from '../inventory/index.ts'
 import { demoManager, type Command, type ApprovalMode } from '@dinehalo/contracts'
-import type { OrderId, PortionId } from '@dinehalo/domain-primitives'
+import type { OrderId, PortionId, TableId } from '@dinehalo/domain-primitives'
 import { catalog, current } from '../menu/index.ts'
 import { discounted, InvalidChoice, price, type Offer, type PriceSnapshot } from '@dinehalo/pricing'
 import { Rejected, requireRule } from '../../platform/errors.ts'
@@ -47,6 +47,7 @@ export async function changePortion(
   c: Extract<Command, { kind: 'editPortion' | 'cancelPortion' }>,
   at: string,
   mode: ApprovalMode,
+  tableId: TableId | null,
 ) {
   const row = await findPortion(tx, orderId, c.portionId)
   requireRule(row.status !== 'cancelled', 'INVALID_STATE')
@@ -54,11 +55,33 @@ export async function changePortion(
     requireRule(!c.restock && !c.swap && !c.kitchen, 'INVALID_STATE')
   const saved: PriceSnapshot = JSON.parse(row.snapshot)
   let updated = saved
+  const settled =
+    row.status === 'sent' && c.kind === 'editPortion'
+      ? await tx.selectFrom('paid_lines').select('total').where('portion_id', '=', row.id).execute()
+      : []
+  const paid = settled.length > 0
+  if (paid) {
+    requireRule(
+      settled.reduce((sum, r) => sum + r.total, 0) < saved.total &&
+        c.kind === 'editPortion' &&
+        c.seatNo === row.seat_no &&
+        c.choices,
+      'PAID_LOCK',
+    )
+    const task = await tx
+      .selectFrom('tasks')
+      .select('status')
+      .where('portion_id', '=', row.id)
+      .executeTakeFirst()
+    requireRule(task?.status === 'pending', 'PAID_LOCK')
+  }
   if (c.kind === 'editPortion') requireRule(!c.paths || c.choices, 'INVALID_CHOICES')
   if (c.kind === 'editPortion' && c.choices !== undefined) {
     requireRule(row.original_offer, 'ORIGINAL_MENU_MISSING')
     const offer: Offer = JSON.parse(row.original_offer)
     const next = quote(offer, c.choices, saved.taxBps, c.paths)
+    if (paid) requireRule(next.subtotal === saved.subtotal, 'PAID_LOCK')
+    if (saved.whole) requireRule(next.subtotal === saved.subtotal, 'DISCOUNT_LOCK')
     if (offer.family)
       for (const i of [0, 2]) {
         if (row.status === 'sent' || saved.keep?.includes(i / 2 + 1))
@@ -77,7 +100,12 @@ export async function changePortion(
         'PAUSED',
       )
     try {
-      updated = discounted({ ...saved, ...next }, saved.deal)
+      // Preparation-only changes preserve every frozen component, including
+      // the order-level share which cannot be recomputed as an item discount.
+      updated =
+        saved.whole || paid
+          ? { ...saved, choices: next.choices, ...(next.paths ? { paths: next.paths } : {}) }
+          : discounted({ ...saved, ...next }, saved.deal)
     } catch {
       throw new Rejected('DISCOUNT_LOCK')
     }
@@ -108,10 +136,12 @@ export async function changePortion(
     if (mode === 'strict' || (mode === 'tiered' && (returning || updated.total < saved.total)))
       requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
     const replacement = returning ? 0 : updated.total
-    const check = await adjustCheck(tx, orderId, saved.total, replacement)
-    portionChange.previousDue = check.due + saved.total - replacement
-    portionChange.due = check.due
-    portionChange.taskId = await issueTicket(tx, row.id, {
+    const check = paid ? undefined : await adjustCheck(tx, orderId, saved.total, replacement)
+    if (check) {
+      portionChange.previousDue = check.due + saved.total - replacement
+      portionChange.due = check.due
+    }
+    portionChange.taskId = await issueTicket(tx, row.id, tableId, {
       command_id: c.commandId,
       kind: returning ? 'void' : 'change',
       created: at,
@@ -152,7 +182,7 @@ export async function changePortion(
       } else requireRule(!c.swap, 'WHOLE_SET')
       portionChange.returned = c.restock ? await returnStock(tx, row.id, c.commandId, c.restock) : 0
     }
-    return { portionId: row.id, checkId: check.id, portionChange }
+    return { portionId: row.id, ...(check ? { checkId: check.id } : {}), portionChange }
   }
   return { portionId: row.id, portionChange }
 }

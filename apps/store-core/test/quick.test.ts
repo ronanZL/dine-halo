@@ -2,6 +2,7 @@ import { it, expect } from 'vitest'
 import { demoManager, type Command } from '@dinehalo/contracts'
 import { demoMenu } from '@dinehalo/pricing'
 import {
+  autoClear,
   base,
   ok,
   fail,
@@ -17,6 +18,7 @@ import {
   file,
 } from './harness.ts'
 import { initialize } from '../src/platform/database.ts'
+import { restoreQualityFixture } from './quality-fixture.ts'
 function quick(dayId: string, mode: 'toGo' | 'eatIn' = 'toGo', rice = 'white') {
   return {
     ...base(),
@@ -45,6 +47,7 @@ async function recover(c: Command) {
   return result
 }
 it('Q01 upgrade a populated 006 and retry failed registration', async () => {
+  await autoClear()
   const old = await start()
   const prior = await ok(add(old))
   const bill = await ok(send({ ...old, version: 2 }, prior.portionId!))
@@ -55,6 +58,7 @@ it('Q01 upgrade a populated 006 and retry failed registration', async () => {
   const first = await ok(c)
   await ok({ ...base(), ...r, kind: 'holdPortion', version: 2, portionId: first.portionId! })
   const before = await state()
+  restoreQualityFixture()
   sql(
     "DROP TABLE setting_logos; DROP TABLE day_context; DELETE FROM kysely_migration WHERE name='011_quality'; DROP TABLE settings; DELETE FROM kysely_migration WHERE name='010_settings'; DROP TABLE contacts; DROP TABLE contact_store; DELETE FROM kysely_migration WHERE name='009_contacts'; DROP TABLE pickups; DELETE FROM kysely_migration WHERE name='008_pickup'; DROP TABLE quick_sessions; DROP INDEX session_day_ref; DELETE FROM kysely_migration WHERE name='007_quick'; CREATE TRIGGER fault BEFORE INSERT ON kysely_migration WHEN NEW.name='007_quick' BEGIN SELECT RAISE(ABORT,'fault'); END",
   )
@@ -64,6 +68,27 @@ it('Q01 upgrade a populated 006 and retry failed registration', async () => {
   await restart()
   expect(await state()).toEqual({
     ...before,
+    // The 006 fixture predates the dining policy and headcounts.
+    dining: {
+      mode: 'manual',
+      version: 1,
+      sessions: before.dining!.sessions.map((s) => ({
+        ...s,
+        version: 1,
+        guests: null,
+        present: null,
+        server: null,
+        originalServer: null,
+      })),
+    },
+    // The 006 fixture has no check versions. Its paid check starts at 1 on migration.
+    orders: before.orders.map((o) => ({
+      ...o,
+      originalServer: null,
+      server: null,
+      portions: o.portions.map((p) => ({ ...p, creditedTo: null })),
+      check: o.check && o.check.id === bill.checkId ? { ...o.check, version: 1 } : o.check,
+    })),
     days: before.days.map((day) => (day.id === old.dayId ? { ...day, estimated: 1 } : day)),
   })
   expect(await ok(c)).toEqual(first)
@@ -96,6 +121,7 @@ it('Q02 Q03 Q04 Q05 Q08 Q11 Q12 Q13 no table, rollback and replay', async () => 
   expect((await ok(quick((await ok(open())).entityId))).pickup).toBe(1)
 })
 it('Q04 Q06 Q09 Q12 Q14 mixed orders reconcile without counting cancelled tickets', async () => {
+  await autoClear()
   const table = await start()
   const { dayId } = table
   const a = await ok(add(table))
@@ -171,7 +197,7 @@ it('Q07 changed menu rejects stale service changes', async () => {
 it('Q03 Q04 Q08 Q09 Q13 all tables busy, edit and void, concurrent cash', async () => {
   const dayId = (await ok(open())).entityId
   for (const table of (await state()).tables)
-    await ok({ ...base(), dayId, kind: 'seat', tableId: table.id })
+    await ok({ ...base(), dayId, kind: 'seat', guests: 2, tableId: table.id })
   const a = await ok(quick(dayId))
   const ref = { dayId, orderId: a.entityId, version: 1 }
   const change = {
@@ -209,6 +235,7 @@ it('Q03 Q04 Q08 Q09 Q13 all tables busy, edit and void, concurrent cash', async 
   const s = await state()
   expect(s.orders.filter((o) => o.payment)).toHaveLength(1)
   expect(s.orders.filter((o) => o.tableId)).toHaveLength(8)
+  expect(s.dining?.sessions).toHaveLength(8)
   expect(s.tickets).toHaveLength(2)
   expect(s.audit.filter((a) => a.kind === 'cash' && a.outcome === 'success')).toHaveLength(1)
 })

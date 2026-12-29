@@ -3,6 +3,7 @@ import { demoManager, type Settings } from '@dinehalo/contracts'
 import { demoMenu } from '@dinehalo/pricing'
 import { base, ok, fail, open, send, state, app, sql, restart, file, close } from './harness.ts'
 import { initialize } from '../src/platform/database.ts'
+import { restoreQualityFixture } from './quality-fixture.ts'
 const auth = { approvedBy: demoManager, reason: '核对' } as const
 const activate = async (menu = demoMenu()) =>
   ok({ ...base(), ...auth, kind: 'activate', menu, revision: (await state()).catalog.revision })
@@ -115,6 +116,7 @@ it('R10 history loads separately and deduplicates logo', async () => {
 it('R11 upgrade failure rolls back and retry preserves tax assignment', async () => {
   await activate()
   await configure({ rules: [{ code: 'T01', group: 'exempt', rate: 0 }] })
+  restoreQualityFixture()
   sql(
     "DROP TABLE day_context;DROP TABLE setting_logos;DELETE FROM kysely_migration WHERE name='011_quality';UPDATE settings SET body=json_remove(body,'$.rules[0].productId');CREATE TRIGGER fault BEFORE INSERT ON kysely_migration WHEN NEW.name='011_quality' BEGIN SELECT RAISE(ABORT,'fail'); END",
   )
@@ -134,6 +136,7 @@ it('R11 ambiguous old tax code requires a manager to reassign by ID', async () =
   await activate(m)
   m.products.push({ ...tea, id: 'replacement', code: 'T01', pool: 'fresh' })
   await activate(m)
+  restoreQualityFixture()
   sql(
     "DROP TABLE day_context;DROP TABLE setting_logos;DELETE FROM kysely_migration WHERE name='011_quality';UPDATE settings SET body=json_remove(body,'$.rules[0].productId')",
   )

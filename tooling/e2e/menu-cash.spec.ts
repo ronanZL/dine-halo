@@ -1,3 +1,4 @@
+import { confirmTable, enableAutoClear } from './dining.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { mkdirSync, mkdtempSync } from 'node:fs'
@@ -24,6 +25,7 @@ test('A02 A14 A15 A22 keyboard, draft, selling controls and cash', async ({ page
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
   try {
+    await enableAutoClear(page, pos.url)
     await page.goto(pos.url)
     await button(page, '菜单管理').press('Enter')
     await page.getByLabel('税率（基点）').fill('825')
@@ -38,7 +40,7 @@ test('A02 A14 A15 A22 keyboard, draft, selling controls and cash', async ({ page
     await approve('激活此版本')
     await click('开启营业日')
     await click(/A03/)
-    await click('确认开桌')
+    await confirmTable(page, 2)
     const search = page.getByPlaceholder('菜号 / 中文 / English')
     for (const term of ['C12', 'General', '左宗鸡']) {
       await search.fill(term)
@@ -51,7 +53,7 @@ test('A02 A14 A15 A22 keyboard, draft, selling controls and cash', async ({ page
     }
     for (const action of ['暂停', '恢复']) {
       await click('管理商品 左宗鸡午餐套餐')
-      await page.getByLabel('调整', { exact: false }).first().selectOption(action)
+      await page.getByRole('dialog').getByLabel('调整', { exact: false }).first().selectOption(action)
       await page.getByLabel('目标').selectOption('option:white')
       await approve('确认调整')
       await click(/C12/)

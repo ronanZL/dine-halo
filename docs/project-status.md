@@ -1,5 +1,7 @@
 # DineHalo 项目状态
 
+2026-12-29 · [M4 桌台与分账](specs/m4.md)已确认 Q1–Q9、R1–R6，已整理[90 项验收场景](specs/m4-acceptance.md)和[分阶段实施计划](development/m4-plan.md)。M4.0 已完成交易基础和 [012 升级专项](specs/m4-acceptance.md#执行记录)。M4.1 已接入[六种桌图视图、人数与清台](development/m4-floor.md)，堂食沿用整单现金，默认付清后待清台。可续点、逐桌或批量清台，门店可切换自动模式。M4.2 已接入[转桌、批量交接、协助与业绩归属预览](development/m4-service.md)，使用本地演示身份。M4.3 已接入[合桌、解除与部分腾桌](development/m4-groups.md)。各原单独立收现，整组交接，腾桌后新旧客分离。M4.4 已接入[拆并账与进度恢复](development/m4-splits.md)。支持已送整份的自由组合、跨桌合账与解除、保存恢复及收款限制。单原单确认后可整单收现。M4.5 已接入[共享分摊与均分](development/m4-shares.md)，支持按人归账、先指定金额再均分、调整尾差及恢复。M4.6 已接入[逐账、多账与跨桌现金收款](development/m4-settlements.md)，支持已付锁定、续点、未付改退、流水追查与混合日结核对。M4.7 已接入[日结、恢复与晚市联验](development/m4-closing.md)。支持待核回执跨终端核实、批量清台与封存同事务、历史批次报表及原单追溯。[验收证据](development/m4-coverage.md)逐项区分自动断言和门店实测。[本机版本收尾](development/m4-release.md)已完成，保留[试用记录](development/m4-walkthrough.md)和[进程恢复演练](development/m4-recovery.md)。五项现场条件、岗位签收及发布仍待完成。M5 身份与局域网部署继续执行[跨阶段回归](development/ai-workflow.md#跨阶段回归)。请先阅读[升级与恢复步骤](development/local.md#m40-升级与复跑)。
+
 [M3.8 质量收尾](development/m3-8-plan.md)已完成本机开发验证，覆盖审查 01–10，商品税率改按稳定商品 ID 关联。
 
 [手动核验](development/m3-8-review.md) · [验收记录](specs/m3-8-acceptance.md) · 升级到 011_quality 前先停服备份并保管匹配密钥。待项目负责人试用。

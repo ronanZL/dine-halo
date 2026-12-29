@@ -1,4 +1,4 @@
-import type { OrderId, PortionId, TaskId } from '@dinehalo/domain-primitives'
+import type { OrderId, PortionId, TaskId, TableId } from '@dinehalo/domain-primitives'
 import { newId, type Tx, type Schema } from '../../platform/schema.ts'
 
 export async function createBatch(tx: Tx, orderId: OrderId, commandId: string, at: string) {
@@ -23,12 +23,14 @@ export async function queueTasks(
   portions: { id: PortionId; snapshot: string; seat_no: number | null }[],
   commandId: string,
   at: string,
+  tableId: TableId | null,
 ) {
   for (const p of portions) {
+    const id = newId<TaskId>()
     await tx
       .insertInto('tasks')
       .values({
-        id: newId<TaskId>(),
+        id,
         order_id: orderId,
         portion_id: p.id,
         command_id: commandId,
@@ -38,12 +40,14 @@ export async function queueTasks(
         status: 'pending',
       })
       .execute()
+    if (tableId) await tx.insertInto('task_service').values({ task_id: id, table_id: tableId }).execute()
   }
 }
 
 export async function issueTicket(
   tx: Tx,
   portionId: PortionId,
+  tableId: TableId | null,
   ticket: Omit<Schema['kitchen_tickets'], 'task_id'>,
 ) {
   const task = await tx
@@ -55,5 +59,10 @@ export async function issueTicket(
     .insertInto('kitchen_tickets')
     .values({ ...ticket, task_id: task.id })
     .execute()
+  if (tableId)
+    await tx
+      .insertInto('ticket_service')
+      .values({ command_id: ticket.command_id, table_id: tableId })
+      .execute()
   return task.id
 }

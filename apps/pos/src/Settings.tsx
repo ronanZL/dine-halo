@@ -1,4 +1,7 @@
 import { t as translate } from './translate.ts'
+import { ServiceSettings } from './Service.tsx'
+import { SplitSettings } from './Split.tsx'
+import { ChangeSettings } from './Collections.tsx'
 import { useEffect, useState } from 'react'
 import { Building2, CalendarClock, Languages, Percent, History, ArrowRight } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
@@ -551,6 +554,56 @@ function Versions({ version, restore }: { version: number; restore: (v: Settings
     </>
   )
 }
+function Clearing({ api }: { api: Store }) {
+  const policy = api.state?.dining
+  const [pending, setPending] = useState<{ version: number; mode: 'manual' | 'auto' }>()
+  if (!policy) return null
+  return (
+    <section>
+      <div className="row">
+        <h2>{translate('清台模式')}</h2>
+        {(['manual', 'auto'] as const).map((mode) => (
+          <button
+            key={mode}
+            aria-pressed={policy.mode === mode}
+            className={policy.mode === mode ? 'primary' : 'secondary'}
+            disabled={policy.mode === mode}
+            onClick={() => setPending({ version: policy.version, mode })}
+          >
+            {translate(mode === 'manual' ? '手动清台' : '自动清台')}
+          </button>
+        ))}
+      </div>
+      {pending && (
+        <div className="mt-3">
+          <p>
+            {pending.mode === 'auto'
+              ? translate('付款后立即释放桌台')
+              : translate('付款后保留桌台') + ' · ' + translate('顾客离开后确认清台')}
+          </p>
+          <p className="setting-note">{translate('只影响之后结清的堂食订单')}</p>
+          {pending.version !== policy.version && (
+            <p className="warning">{translate('其他终端已更新')}</p>
+          )}
+          <div className="row">
+            <button className="secondary" onClick={() => setPending(undefined)}>
+              {translate('取消')}
+            </button>
+            <button
+              className="primary"
+              disabled={api.offline || api.busy || !!api.uncertain || pending.version !== policy.version}
+              onClick={async () => {
+                if (await api.submit({ kind: 'clearMode', ...pending })) setPending(undefined)
+              }}
+            >
+              {translate('确认切换')}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
 export function SettingsPanel({ api, close }: { api: Store; close: () => void }) {
   const state = api.state!
   const rows = state.settings
@@ -606,6 +659,10 @@ export function SettingsPanel({ api, close }: { api: Store; close: () => void })
         </div>
         <div className="settings-body" key={tab}>
           {tab === 0 && <Profile data={data} update={update} />}
+          {tab === 1 && <Clearing api={api} />}
+          {tab === 1 && <SplitSettings api={api} />}
+          {tab === 1 && <ChangeSettings api={api} />}
+          {tab === 1 && api.state?.service && <ServiceSettings api={api} policy={api.state.service} />}
           {tab === 1 && <Hours data={data} update={update} />}
           {tab === 2 && (
             <>

@@ -2,6 +2,7 @@ import { demoMenu } from '@dinehalo/pricing'
 import { demoManager } from '@dinehalo/contracts'
 import { it, expect, beforeEach } from 'vitest'
 import {
+  autoClear,
   app,
   base,
   ok,
@@ -18,6 +19,8 @@ import {
   seat,
 } from './harness.ts'
 import { initialize } from '../src/platform/database.ts'
+import { restoreQualityFixture } from './quality-fixture.ts'
+import { command, empty, equal, plan } from './split-fixture.ts'
 import { localMinute, resolveMinute } from '@dinehalo/domain-primitives'
 const zone = 'America/New_York'
 beforeEach(() => {
@@ -55,6 +58,35 @@ const action = (
   version: number,
   step: 'ready' | 'undo' | 'collect',
 ) => ({ ...base(), kind: 'pickup' as const, dayId, orderId, version, step })
+it('T05 excludes quick orders and timed reservations from transfer, handoff and grouping', async () => {
+  const dayId = (await ok(open())).entityId
+  await ok(order(dayId, 'eatIn'))
+  await ok({ ...order(dayId), reservation: await reservation() })
+  const before = await state()
+  expect(before.orders).toHaveLength(2)
+  for (const o of before.orders) {
+    const target = { sessionId: o.sessionId, version: 1, orderVersion: o.version }
+    await fail({ ...base(), dayId, ...target, kind: 'moveTable', tableId: 'A06' }, 'VERSION_CONFLICT')
+    await fail(
+      { ...base(), dayId, kind: 'handoff', targets: [target], server: demoManager, policyVersion: 1 },
+      'VERSION_CONFLICT',
+    )
+  }
+  expect((await state()).orders).toEqual(before.orders)
+  expect((await state()).dining!.sessions).toEqual([])
+  await ok(seat(dayId))
+  const dining = await state()
+  const { sessionId, version, orderVersion } = dining.dining!.sessions[0]!
+  for (const o of before.orders) {
+    const targets = [
+      { sessionId, version, orderVersion },
+      { sessionId: o.sessionId, version: 1, orderVersion: o.version },
+    ]
+    await fail({ ...base(), kind: 'mergeTables', dayId, targets }, 'VERSION_CONFLICT')
+  }
+  expect((await state()).dining).toEqual(dining.dining)
+  expect((await state()).groups).toEqual([])
+})
 async function make(dayId: string, book = true) {
   const first = await ok({ ...order(dayId), ...(book ? { reservation: await reservation() } : {}) })
   const r = { dayId, orderId: first.entityId, version: 1 }
@@ -69,6 +101,44 @@ async function make(dayId: string, book = true) {
   }
   return { r, pay, first }
 }
+it('C05 reconciles split cash with a quick order and a paid reservation collected in a later batch', async () => {
+  await autoClear()
+  const dayId = (await ok(open())).entityId
+  const orderId = (await ok(seat(dayId))).entityId
+  const r = { dayId, orderId, version: 1 }
+  const portion = (await ok(add(r))).portionId!
+  await ok(send({ ...r, version: 2 }, portion))
+  await ok(await command([r], empty(2), equal([portion], 0, 1)))
+  const current = await plan()
+  await ok({
+    ...base(),
+    kind: 'payBills',
+    dayId,
+    planId: current.id,
+    quote: current.quote!,
+    billIds: current.bills.map((b) => b.id),
+    tendered: 1300,
+  })
+  const walk = await ok(order(dayId, 'eatIn'))
+  const ref = { dayId, orderId: walk.entityId, version: 1 }
+  const sent = await ok(send(ref, walk.portionId!))
+  await ok({ ...base(), ...ref, version: 2, kind: 'cash', checkId: sent.checkId!, tendered: 1500 })
+  const pending = await make(dayId)
+  await ok(pending.pay)
+  await fail(close(dayId), 'PICKUP_REVIEW')
+  await ok({ ...close(dayId), carry: [pending.r.orderId] })
+  const report = (await state()).days[0]!.report
+  expect(report).toMatchObject({
+    net: 4285,
+    orders: 3,
+    byService: { table: 1295, eatIn: 1495, pickup: 1495 },
+  })
+  await restart()
+  await ok(open())
+  await ok(action(dayId, pending.r.orderId, 3, 'ready'))
+  await ok(action(dayId, pending.r.orderId, 4, 'collect'))
+  expect((await state()).days[1]!.report).toEqual(report)
+})
 it('P01 007 registration rollback, open bags only, no fabricated historical deliveries', async () => {
   const day = (await ok(open())).entityId
   const a = await make(day, false)
@@ -77,6 +147,7 @@ it('P01 007 registration rollback, open bags only, no fabricated historical deli
   await ok(order(day, 'eatIn'))
   await ok(order(day))
   await ok(seat(day))
+  restoreQualityFixture()
   sql(
     "DROP TABLE setting_logos; DROP TABLE day_context; DELETE FROM kysely_migration WHERE name='011_quality'; DROP TABLE settings; DELETE FROM kysely_migration WHERE name='010_settings'; DROP TABLE contacts; DROP TABLE contact_store; DELETE FROM kysely_migration WHERE name='009_contacts'; DROP TABLE pickups; DELETE FROM kysely_migration WHERE name='008_pickup'; CREATE TRIGGER fault BEFORE INSERT ON kysely_migration WHEN NEW.name='008_pickup' BEGIN SELECT RAISE(ABORT,'fault'); END",
   )
@@ -130,7 +201,12 @@ it('P02-P07 validate, create atomically, edit and remove reservation without los
     due: null,
     source: 'phone',
   })
-  expect(JSON.stringify(s.audit)).not.toContain('0138')
+  // Random request and entity UUIDs can themselves end in the four test digits.
+  const audit = JSON.stringify(s.audit).replace(
+    /\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/gi,
+    '[uuid]',
+  )
+  expect(audit).not.toContain('0138')
 })
 it('P08 P10 P11 P13 P14 ready invalidation, undo, cash, cancel and non-bag guards', async () => {
   const day = (await ok(open())).entityId
@@ -220,6 +296,7 @@ it('P10 P11 return invalidates ready and approved cancellation removes bag', asy
   expect((await state()).days[0]?.report?.net).toBe(0)
 })
 it('P08 P16 four mutually exclusive categories, uncollected review and frozen totals', async () => {
+  await autoClear()
   const dayId = (await ok(open())).entityId
   const table = (await ok(seat(dayId))).entityId
   const line = await ok(add({ dayId, orderId: table, version: 1 }))

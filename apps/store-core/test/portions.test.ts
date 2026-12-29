@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import Database from 'better-sqlite3'
 import { createServer } from '../src/server.ts'
 import {
+  autoClear,
   file,
   base,
   post,
@@ -123,6 +124,7 @@ it('validates seats, ownership, choices, stale versions and cancellation state',
 })
 
 it('excludes cancelled portions from tasks, billing, cash and day close, allows sent reseating and locks paid portions', async () => {
+  await autoClear()
   const ref = await start()
   const id = (await ok(add(ref))).portionId!
   await ok(cancel({ ...ref, version: 2 }, id))

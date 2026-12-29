@@ -17,13 +17,13 @@ function capture(db: Database.Database) {
     'days',
     'commands',
     'payments',
-    'checks',
     'tasks',
     'kitchen_tickets',
     'menu',
   ]
   return [
     ...tables.map((t) => db.prepare('SELECT * FROM ' + t + ' ORDER BY rowid').all()),
+    db.prepare('SELECT id,order_id,due,status FROM checks ORDER BY rowid').all(),
     db.prepare('SELECT id,remaining FROM stock_pools').all(),
     db.prepare('SELECT portion_id,pool_id,command_id FROM stock_debits').all(),
     db.prepare('SELECT portion_id,command_id,quantity,reason,approved_by FROM stock_returns').all(),

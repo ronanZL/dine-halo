@@ -30,7 +30,10 @@ async function fail(c: Command, code: ErrorCode) {
   expect(await post(c)).toMatchObject({ ok: false, error: { code, requestId: expect.any(String) } })
 }
 const open = () => ({ ...base(), kind: 'openDay' }) as const
-const seat = (dayId: string) => ({ ...base(), kind: 'seat', dayId, tableId: 'A03' }) as const
+const seat = (dayId: string) => ({ ...base(), kind: 'seat', guests: 2, dayId, tableId: 'A03' }) as const
+export async function autoClear() {
+  await ok({ ...base(), kind: 'clearMode', mode: 'auto', version: (await state()).dining!.version })
+}
 async function start() {
   const dayId = (await ok(open())).entityId
   const orderId = (await ok(seat(dayId))).entityId

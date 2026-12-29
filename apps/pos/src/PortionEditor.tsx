@@ -119,9 +119,19 @@ export function PortionEditor({
     Object.fromEntries(line.choices.map((o) => [o.group, o.id])),
   )
   const [removing, setRemoving] = useState(false)
+  const [reviewedReturn, reviewReturn] = useState(false)
+  const finalReturn =
+    removing &&
+    !!order.splitPaid &&
+    line.status === 'sent' &&
+    order.unsentCount === 0 &&
+    order.check?.due === line.total
+  const [approved, setApproved] = useState(false)
+  const assisting = !!order.server && order.server !== api.actor
   const [review, setReview] = useState(false)
   const mode = api.state!.store.approvalMode
   const sent = line.status === 'sent'
+  const paid = !!line.paid
   const stale = order.version !== version || line.status === 'cancelled'
   const changed = line.choices.some((o) => selected[o.group] !== o.id)
   const choices = Object.values(selected)
@@ -196,14 +206,18 @@ export function PortionEditor({
           action={removing ? '退菜' : '改配'}
           mode={mode}
           required={
-            (removing && swap) || mode === 'strict' || (mode === 'tiered' && (removing || delta < 0))
+            (removing && (swap || assisting)) ||
+            mode === 'strict' ||
+            (mode === 'tiered' && (removing || delta < 0))
           }
           units={line.units ?? 1}
           family={family}
           canRestock={line.canRestock && (!family || kitchen.every((k) => k === 'unused'))}
           disabled={disabled || stale || (family && removing && kitchen.includes(''))}
+          reviewed={!finalReturn || reviewedReturn}
           back={() => {
             setRemoving(false)
+            reviewReturn(false)
             setReview(false)
           }}
           submit={save}
@@ -213,6 +227,26 @@ export function PortionEditor({
             {translate(!removing && line.seatNo !== seatNo ? ' → ' + seatLabel(seatNo) : '')} ·{' '}
             {dishName(line)} · {line.choices.map(primaryName).join(' / ')} {money(line.total)}
           </p>
+          {finalReturn && (
+            <div className="my-3">
+              <p>
+                {translate('有效销售')} {money(order.splitPaid!)} · {translate('实收')}{' '}
+                {money(order.splitPaid!)}
+              </p>
+              <p>
+                {translate('退菜')} {money(line.total)} · {translate('剩余未付')} {money(0)}
+              </p>
+              <label className="flex items-center gap-3 py-2 cursor-pointer">
+                <input
+                  className="size-6 accent-teal-700"
+                  type="checkbox"
+                  checked={reviewedReturn}
+                  onChange={(e) => reviewReturn(e.target.checked)}
+                />
+                {translate('已核对实收与退菜')}
+              </label>
+            </div>
+          )}
           {family && removing && (
             <>
               <p>
@@ -274,11 +308,31 @@ export function PortionEditor({
             {translate(order.mode ? orderLabel(order) : seatLabel(line.seatNo))} · {dishName(line)}{' '}
             {line.choices.map(primaryName).join(' / ')} · {money(line.total)}
           </p>
+          {assisting && (
+            <label>
+              <input
+                type="checkbox"
+                checked={approved}
+                onChange={(e) => setApproved(e.target.checked)}
+              />
+              {translate('演示经理批准')}
+            </label>
+          )}
           <div className="row">
-            <button className="secondary" onClick={() => setRemoving(false)}>
+            <button
+              className="secondary"
+              onClick={() => {
+                setRemoving(false)
+                setApproved(false)
+              }}
+            >
               {translate('返回编辑')}
             </button>
-            <button className="danger" disabled={disabled || stale} onClick={() => void save()}>
+            <button
+              className="danger"
+              disabled={disabled || stale || (assisting && !approved)}
+              onClick={() => void save(assisting ? { approvedBy: 'Demo Chen' } : {})}
+            >
               {translate('确认撤销此份')}
             </button>
           </div>
@@ -296,7 +350,8 @@ export function PortionEditor({
             )}
           </small>
           <fieldset className="my-4" disabled={disabled || stale}>
-            {!!seats && <Seats count={seats} value={seatNo} select={setSeat} />}
+            {!!seats && !paid && <Seats count={seats} value={seatNo} select={setSeat} />}
+            {paid && <p className="warning">{translate('部分已付，仅可等价改配')}</p>}
             {line.offer ? (
               <Choices locked={sent} offer={line.offer} selected={selected} select={select} />
             ) : (
@@ -320,7 +375,7 @@ export function PortionEditor({
           <div className="row">
             <button
               className="warning px-2"
-              disabled={disabled || stale}
+              disabled={disabled || stale || paid}
               onClick={() => {
                 setSwap(false)
                 setKitchen(['', ''])
@@ -330,7 +385,7 @@ export function PortionEditor({
               <Trash2 size={18} />
               {translate(sent ? '退菜' : '撤销此份')}
             </button>
-            {sent && family && (
+            {sent && family && !paid && (
               <button
                 className="secondary"
                 onClick={() => {
@@ -364,7 +419,13 @@ export function PortionEditor({
             )}
             <button
               className="primary"
-              disabled={disabled || stale || invalid || (!changed && seatNo === line.seatNo)}
+              disabled={
+                disabled ||
+                stale ||
+                invalid ||
+                (paid && delta !== 0) ||
+                (!changed && seatNo === line.seatNo)
+              }
               onClick={() => (sent && changed ? setReview(true) : void save())}
             >
               {translate(sent && changed ? '核对改配' : '保存修改')}

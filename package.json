@@ -12,6 +12,7 @@
     "dev:store": "pnpm shared && pnpm --filter @dinehalo/store-core dev",
     "dev:pos": "pnpm shared && pnpm --filter @dinehalo/pos dev",
     "demo:reset": "node tooling/reset.mjs",
+    "trial:m4": "pnpm build && node tooling/start-m4.ts",
     "build": "pnpm -r build",
     "typecheck": "pnpm shared && tsc -p tsconfig.json",
     "lint": "eslint apps packages tooling *.mjs",
@@ -20,7 +21,8 @@
     "format:check": "prettier --check .",
     "test": "pnpm shared && vitest run",
     "test:e2e": "pnpm build && playwright test",
-    "check": "pnpm typecheck && pnpm lint && pnpm boundaries && pnpm format:check && pnpm test && pnpm test:e2e"
+    "test:m4": "pnpm build && playwright test dinner.spec.ts m4-launch.spec.ts m4-trial.spec.ts --output=.local/test/m4-smoke-results && node tooling/m4-recovery.mjs",
+    "check": "pnpm typecheck && pnpm lint && pnpm boundaries && pnpm format:check && node --test tooling/m4-evidence.test.mjs && pnpm test && pnpm test:e2e && node tooling/m4-recovery.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

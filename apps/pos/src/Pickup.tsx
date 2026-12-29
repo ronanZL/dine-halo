@@ -75,7 +75,15 @@ function Confirm({
     const ref = { orderId: order.id, dayId: order.dayId, version }
     const result = await api.submit(
       step === 'cash'
-        ? { ...ref, kind: 'cash', checkId: order.check!.id, tendered }
+        ? {
+            ...ref,
+            kind: 'cash',
+            checkId: order.check!.id,
+            tendered,
+            ...(order.check?.version
+              ? { expectedCheck: { version: order.check.version, due: order.check.due } }
+              : {}),
+          }
         : { ...ref, kind: 'pickup', step, ...(step === 'undo' ? { reason: value.trim() } : {}) },
     )
     if (result) {

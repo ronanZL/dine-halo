@@ -9,6 +9,7 @@ import { makeM1, oldReceipt, oldSend } from './m1-fixture.ts'
 import { createServer } from '../src/server.ts'
 import type { Command, State, Result } from '@dinehalo/contracts'
 import {
+  autoClear,
   file,
   start,
   base,
@@ -45,6 +46,7 @@ function debits() {
 }
 
 it('2,6: bills only sent portions, replays batch two after restart, settles and closes once', async () => {
+  await autoClear()
   const r = await start()
   const a = (await ok({ ...add(r), seatNo: 1 })).portionId!
   const b = (await ok({ ...add({ ...r, version: 2 }, ['hot', 'fried']), seatNo: 2 })).portionId!

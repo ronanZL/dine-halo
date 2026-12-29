@@ -159,7 +159,7 @@ export async function pickup(tx: Tx, c: Extract<Command, { kind: 'pickup' }>, at
     .updateTable('pickups')
     .set(
       c.step === 'collect'
-        ? { collected: at, actor: 'Demo Lin', terminal: c.terminal }
+        ? { collected: at, actor: c.actor ?? 'Demo Lin', terminal: c.terminal }
         : { ready: c.step === 'ready' ? at : null },
     )
     .where('order_id', '=', id)

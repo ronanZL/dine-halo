@@ -19,6 +19,7 @@ export function Approval({
   family = false,
   canRestock,
   disabled,
+  reviewed = true,
   back,
   submit,
   children,
@@ -30,6 +31,7 @@ export function Approval({
   family?: boolean
   canRestock?: boolean
   disabled: boolean
+  reviewed?: boolean
   back: () => void
   submit: (value: Authorization) => Promise<void>
   children: ReactNode
@@ -140,7 +142,7 @@ export function Approval({
         </button>
         <button
           className={action === '改配' ? 'primary' : 'danger'}
-          disabled={disabled || !ready}
+          disabled={disabled || !ready || !reviewed}
           onClick={() =>
             void submit({
               reason: reason.trim(),

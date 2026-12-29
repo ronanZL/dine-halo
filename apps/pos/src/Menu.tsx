@@ -76,15 +76,29 @@ export function useConsent() {
 export function Discount({ api, close, order }: { order: OrderView } & Props) {
   const [version] = useState(order.version)
   const [portionId, setId] = useState('')
+  const bills = api.state?.splits?.find((p) => p.orderIds.includes(order.id))?.bills ?? []
+  const bill = bills.find((b) => 'bill-' + b.id === portionId)
   const [mode, setMode] = useState<'fixed' | 'percent' | 'remove'>('fixed')
   const [value, setValue] = useState(0)
   const consent = useConsent()
   const selected = order.portions
-    .filter((p) => p.status === 'sent' && (!portionId || p.id === portionId))
+    .filter(
+      (p) =>
+        p.status === 'sent' &&
+        !p.paid &&
+        (bill
+          ? bill.portionIds.includes(p.id) ||
+            bill.pieces?.some((x) => x.portionId === p.id && x.total === p.total)
+          : !portionId || p.id === portionId),
+    )
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   let totals
   try {
-    const lines = distribute(selected, mode === 'remove' ? undefined : { mode, value }, !portionId)
+    const lines = distribute(
+      selected,
+      mode === 'remove' ? undefined : { mode, value },
+      !portionId || !!bill,
+    )
     totals =
       lines.reduce((sum, line) => sum + line.total, 0) -
       selected.reduce((sum, line) => sum + line.total, 0) +
@@ -103,11 +117,18 @@ export function Discount({ api, close, order }: { order: OrderView } & Props) {
         <label>
           {translate('优惠范围')}
           <select value={portionId} onChange={(e) => setId(e.target.value)}>
-            <option value="">{translate('整单 · 全部送出后可用')}</option>
+            <option value="" disabled={!!order.splitPaid}>
+              {translate('整单 · 全部送出后可用')}
+            </option>
+            {bills.map((b) => (
+              <option key={b.id} value={'bill-' + b.id}>
+                {translate('账单')} {b.number} {b.name}
+              </option>
+            ))}
             {order.portions.map(
               (p, i) =>
                 p.status === 'sent' && (
-                  <option key={p.id} value={p.id}>
+                  <option key={p.id} value={p.id} disabled={!!p.paid}>
                     {i + 1} · {p.zh} {money(p.subtotal)}
                   </option>
                 ),
@@ -129,6 +150,18 @@ export function Discount({ api, close, order }: { order: OrderView } & Props) {
           </label>
         )}
         <p>{translate('单品与整单优惠互斥。修改菜品前请先撤销整单优惠。')}</p>
+        {order.portions
+          .filter(
+            (p) => p.paid || bill?.pieces?.some((x) => x.portionId === p.id && x.total !== p.total),
+          )
+          .map((p) => (
+            <p key={p.id}>
+              {p.zh} · {translate(p.paid ? '已有实收，不参与优惠' : '共享分摊，不参与优惠')}
+            </p>
+          ))}
+        <p>
+          {translate('参与金额')} {money(selected.reduce((n, p) => n + p.subtotal, 0))}
+        </p>
         <p className="review">
           {translate('应收')} {money(order.check?.due ?? 0)} →{' '}
           {translate(totals === null ? '请核对优惠范围和数值' : money(totals))}
@@ -141,6 +174,8 @@ export function Discount({ api, close, order }: { order: OrderView } & Props) {
           className="primary"
           disabled={
             totals === null ||
+            !selected.length ||
+            (!!order.splitPaid && !portionId) ||
             version !== order.version ||
             !consent.ok ||
             api.busy ||
@@ -156,7 +191,7 @@ export function Discount({ api, close, order }: { order: OrderView } & Props) {
                 dayId: order.dayId,
                 mode,
                 value,
-                ...(portionId ? { portionId } : {}),
+                ...(bill ? { billId: bill.id } : portionId ? { portionId } : {}),
                 ...consent.auth,
               })
             )

@@ -1,0 +1,135 @@
+.floor-heading,
+.floor-controls,
+.floor-switch {
+  flex-wrap: wrap;
+}
+.dot.settled:before {
+  background: #5072b1;
+}
+.table-tile.settled {
+  color: #294b83;
+  background: #edf3ff;
+  border-color: #7597d1;
+}
+.table-tile.occupied,
+.table-tile.settled {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.floor-indicator {
+  overflow-wrap: anywhere;
+  font-size: 18px;
+  text-align: left;
+}
+.area.floor-controls {
+  margin: 16px 0;
+  padding-bottom: 10px;
+}
+.area.floor-controls > span {
+  padding: 0;
+  border: 0;
+}
+.floor-switch {
+  display: flex;
+  gap: 8px;
+}
+.floor-switch select,
+.floor-switch button.secondary {
+  min-height: 44px;
+  border-radius: 9px;
+  padding: 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.floor-switch select {
+  border: 1px solid #b6ccc6;
+  background: white;
+}
+.floor-switch select:focus-visible {
+  outline: 3px solid #e6aa44;
+}
+.floor-form,
+.floor-count,
+.clear-summary {
+  display: grid;
+  gap: 16px;
+}
+.floor-form {
+  margin-top: 18px;
+  font-size: 17px;
+}
+.floor-count label,
+.floor-count > div,
+.guest-actions,
+.clear-list label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.floor-count label {
+  justify-content: space-between;
+  font-weight: 600;
+}
+.floor-count input {
+  width: 50%;
+  padding: 10px 14px;
+  border: 1px solid #aac4bf;
+  border-radius: 9px;
+  font-size: 21px;
+  text-align: right;
+}
+.floor-count button,
+.guest-actions button,
+button.guest-trigger {
+  min-width: 48px;
+  color: var(--green);
+  background: var(--pale);
+}
+.floor-count button,
+.guest-actions button {
+  flex: 1;
+  min-height: 50px;
+}
+button.guest-trigger {
+  padding: 0 10px;
+}
+.floor-count button[aria-pressed='true'],
+.guest-actions button[aria-pressed='true'] {
+  color: white;
+  background: var(--green);
+}
+.clear-summary {
+  padding: 18px;
+  background: var(--wash);
+  border-radius: 12px;
+  gap: 8px;
+}
+.clear-summary strong {
+  font-size: 25px;
+}
+.clear-summary h3 {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.clear-list {
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.clear-list label {
+  flex-wrap: wrap;
+  min-height: 60px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.clear-list input {
+  width: 23px;
+  height: 23px;
+  accent-color: var(--green);
+}
+.clear-list label:has(:checked) {
+  background: var(--pale);
+}
+.clear-list label strong {
+  margin-left: auto;
+}

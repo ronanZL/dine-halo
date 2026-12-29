@@ -6,9 +6,13 @@ import { ModeSwitch } from './Quick.tsx'
 import { Approval } from './Approval.tsx'
 import { useState } from 'react'
 import { ArrowLeft, ChefHat, Banknote, Pencil } from 'lucide-react'
-import type { OrderView, State } from '@dinehalo/contracts'
+import type { OrderView, State, SplitPlan } from '@dinehalo/contracts'
+import { PaidNotes, cashKeys } from './Collections.tsx'
 import { selectionPaths, type Offer } from '@dinehalo/pricing'
 import { orderLabel, money, Modal, useNav, HoldTime, HoldSummary } from './ui.tsx'
+import { GuestButton } from './Floor.tsx'
+import { planFor, splitStatus, SplitWorkspace } from './Split.tsx'
+import { Assistance } from './Service.tsx'
 import type { Store } from './api.ts'
 import { Seats, PortionEditor, seatLabel } from './PortionEditor.tsx'
 type Props = { order: OrderView; state: State; api: Store; notify: (message: string) => void }
@@ -41,7 +45,7 @@ export function Lines({
           if (only && !only.includes(line.id)) return null
           const cancelled = line.status === 'cancelled'
           if (cancelled && !showCancelled) return null
-          const editable = edit && !cancelled && selection
+          const editable = edit && !cancelled && selection && !(line.paid && line.paid >= line.total)
           const ready = line.status === 'unsent' && !line.heldAt
           const content = (
             <>
@@ -52,6 +56,18 @@ export function Lines({
                 <b className={cancelled ? 'line-through' : ''}>{money(line.total)}</b>
               </span>
               <small>{secondaryName(line)}</small>
+              {!!line.paid && (
+                <small className="block">
+                  {translate('已收')} {money(line.paid)} · {translate('余额')}{' '}
+                  {money(line.total - line.paid)}
+                </small>
+              )}
+              {line.originTableId && (
+                <small className="block">
+                  {translate('录入')} {line.enteredBy ?? '—'} · {translate('归属')}{' '}
+                  {line.creditedTo ?? '—'}
+                </small>
+              )}
               <span className="options">
                 {line.choices
                   .map((o) => primaryName(o) + (o.extra ? ' +' + money(o.extra) : ''))
@@ -59,8 +75,8 @@ export function Lines({
               </span>
               {(line.source || line.discount) && (
                 <small>
-                  {line.source} {translate('· 折前')} {money(line.subtotal)} {translate('· 优惠')}{' '}
-                  {money(line.discount ?? 0)} {translate('· 净额')}{' '}
+                  {translate(line.source)} {translate('· 折前')} {money(line.subtotal)}{' '}
+                  {translate('· 优惠')} {money(line.discount ?? 0)} {translate('· 净额')}{' '}
                   {money(line.subtotal - (line.discount ?? 0))} {line.note}
                 </small>
               )}
@@ -81,7 +97,12 @@ export function Lines({
                 </span>
               )}
               <span className="row mt-2">
-                {order.tableId && <span className="badge">{translate(seatLabel(line.seatNo))}</span>}
+                {order.tableId && (
+                  <span className="badge">
+                    {line.originTableId && translate('原桌') + ' ' + line.originTableId + ' · '}
+                    {translate(line.shared ? '跨桌共享' : seatLabel(line.seatNo))}
+                  </span>
+                )}
                 {editable ? (
                   <span className="edit-link">
                     <Pencil size={15} />
@@ -142,8 +163,14 @@ export function Lines({
     </>
   )
 }
-export function Order({ order, state, api, notify }: Props) {
+export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: SplitPlan) => void }) {
   const [discount, setDiscount] = useState(false)
+  const [splitting, setSplitting] = useState(false)
+  const plan = planFor(state, order.id)
+  const pendingCash = api.pendingOrders.includes(order.id)
+  const stopCash =
+    pendingCash || !!order.splitPaid || (!!plan && (!plan.confirmed || plan.orderIds.length > 1))
+  const [reviewed, review] = useState(false)
 
   const [replaces, setReplaces] = useState('')
   const [end, setEnd] = useState('')
@@ -151,6 +178,7 @@ export function Order({ order, state, api, notify }: Props) {
   const modern = !!state.catalog.history.length
   const [offer, setOffer] = useState<Offer>()
   const [seatNo, setSeat] = useState<number | null>(null)
+  const [shared, setShared] = useState(false)
   const [editing, setEditing] = useState<{ portionId: string; version: number }>()
   const [confirmation, setConfirmation] = useState<{
     kind: 'send' | 'firePortion' | 'cash' | 'cancelDraft' | 'cancelSent'
@@ -180,17 +208,34 @@ export function Order({ order, state, api, notify }: Props) {
     : {}
   const waiting = order.unsentCount > 0
   const hasBill = !!order.check
+  const unresolved = order.portions.some((p) => p.shared && p.status !== 'cancelled')
   const ref = { dayId: order.dayId, orderId: order.id, version: order.version }
+  const session = state.dining?.sessions.find((s) => s.sessionId === order.sessionId)
+  const linked = state.orders.filter(
+    (o) =>
+      o.sessionId === order.sessionId &&
+      o.id !== order.id &&
+      (o.status === 'draft' || o.status === 'sent'),
+  )
+  const addon = !!order.splitPaid && order.portions.some((p) => p.whole)
+  const blocked =
+    !!session &&
+    api.actor !== order.server &&
+    (state.service?.assistance === 'owner' ||
+      (state.service?.assistance === 'approval' && !api.assistedBy(order)))
+  const resumed = !!session?.lastPayment
   const disabled = api.busy || api.offline || !!api.uncertain
   const [dollars = '0', fraction = ''] = cash.split('.')
   const tendered = Number(dollars) * 100 + Number(fraction.padEnd(2, '0'))
   const due = order.check?.due ?? 0
+  const large = !!state.changeConfigured && tendered - due >= (state.changeLimit ?? 5000)
   const nextBatch =
     state.tasks.reduce((n, task) => (task.orderId === order.id ? Math.max(n, task.batchNo) : n), 0) + 1
   async function add(item: Offer, choices: string[], note = '') {
     const result = await api.submit({
       ...ref,
       kind: 'add',
+      ...(session?.groupId && shared && seatNo === null ? { shared: true } : {}),
       seatNo,
       code: item.code,
       revision: item.revision,
@@ -199,6 +244,7 @@ export function Order({ order, state, api, notify }: Props) {
       choices,
     })
     if (result) {
+      setShared(false)
       setOffer(undefined)
       setReplaces('')
     }
@@ -222,8 +268,17 @@ export function Order({ order, state, api, notify }: Props) {
         setConfirmation(undefined)
         setExcluded([])
       }
-    } else if (dialog === 'cash' && order.check && !waiting) {
-      const result = await api.submit({ ...ref, kind: 'cash', checkId: order.check.id, tendered })
+    } else if (dialog === 'cash' && order.check && !waiting && !stopCash && !unresolved) {
+      const result = await api.submit({
+        ...ref,
+        kind: 'cash',
+        ...(large ? { reviewed: true } : {}),
+        checkId: order.check.id,
+        tendered,
+        ...(order.check.version
+          ? { expectedCheck: { version: order.check.version, due: order.check.due } }
+          : {}),
+      })
       if (result) {
         notify(label + ' 已结清 · 收到 ' + money(tendered) + ' · 找零 ' + money(result.change!))
         go('floor')
@@ -242,6 +297,7 @@ export function Order({ order, state, api, notify }: Props) {
             {translate(label)}
             {translate(order.mode ? '' : ' · 堂食')}
           </h1>
+          {session && <GuestButton session={session} api={api} />}
           {hasBill ? (
             <button className="secondary" onClick={() => go('kitchen')}>
               <ChefHat size={18} />
@@ -251,14 +307,58 @@ export function Order({ order, state, api, notify }: Props) {
             <span className="badge">{translate('点餐中')}</span>
           )}
         </div>
+        {session && state.service && <Assistance api={api} order={order} policy={state.service} />}
+        {linked.map((o) => (
+          <button key={o.id} className="secondary" onClick={() => go('floor', o.id)}>
+            {translate('切换订单')} #{o.id.slice(0, 8)} · {money(o.total)}
+          </button>
+        ))}
+        {addon && !linked.length && (
+          <button
+            className="secondary"
+            onClick={async () => {
+              const result = await api.submit({ ...ref, kind: 'addOn' })
+              if (result) go('floor', result.entityId)
+            }}
+          >
+            {translate('新开续单')}
+          </button>
+        )}
         <div className="mt-5">
           {order.mode ? (
             <ModeSwitch order={order} api={api} />
           ) : (
-            <Seats count={seats} value={seatNo} select={setSeat} />
+            <>
+              {session?.groupId && (
+                <div className="service row mb-2">
+                  <b>
+                    {translate('原单')} {session.sourceTableId} · {translate('当前位置')}{' '}
+                    {session.tableId}
+                  </b>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={shared && seatNo === null}
+                      disabled={seatNo !== null || blocked}
+                      onChange={(e) => setShared(e.target.checked)}
+                    />
+                    {translate('跨桌共享')}
+                  </label>
+                </div>
+              )}
+              <Seats
+                count={seats}
+                value={seatNo}
+                select={(n) => {
+                  setSeat(n)
+                  setShared(false)
+                }}
+              />
+            </>
           )}
         </div>
         <DishGrid
+          blocked={blocked || addon || pendingCash}
           state={state}
           api={api}
           hasBill={hasBill}
@@ -269,10 +369,34 @@ export function Order({ order, state, api, notify }: Props) {
         />
       </section>
       <aside className="order-panel">
-        <div className="row">
+        <div className="row flex-wrap">
           <h2>{translate('订单明细')}</h2>
+          {order.tableId && order.check?.status === 'open' && state.splits && (
+            <button
+              className="secondary"
+              disabled={pendingCash}
+              onClick={() => {
+                api.clear()
+                setSplitting(true)
+              }}
+            >
+              {translate('分账')}
+            </button>
+          )}
+          {plan && state.settlements && (
+            <button
+              className="primary px-3"
+              disabled={!plan.confirmed || !plan.quote || unresolved}
+              onClick={() => {
+                api.clear()
+                pay(plan)
+              }}
+            >
+              {translate('按账收款')}
+            </button>
+          )}
           {hasBill && modern && (
-            <button className="secondary" onClick={() => setDiscount(true)}>
+            <button className="secondary" disabled={pendingCash} onClick={() => setDiscount(true)}>
               {translate('优惠')}
             </button>
           )}
@@ -280,6 +404,12 @@ export function Order({ order, state, api, notify }: Props) {
             {translate('共')} {count} {translate('份 · 未送')} {order.unsentCount}
           </small>
         </div>
+        {plan && (
+          <small className={stopCash ? 'warning' : 'online'}>
+            {translate(splitStatus(plan))} · {plan.bills.length} {translate('账单')}
+            {plan.orderIds.length > 1 && translate(' · 请先解除合账再整单收款')}
+          </small>
+        )}
         {state.catalog.swaps
           .filter((s) => s.order_id === order.id && !s.replacement)
           .map((s) => {
@@ -301,7 +431,7 @@ export function Order({ order, state, api, notify }: Props) {
                 <div className="row">
                   <button
                     className="secondary"
-                    disabled={!current}
+                    disabled={!current || blocked}
                     onClick={() => {
                       setReplaces(s.original)
                       if (current)
@@ -319,6 +449,7 @@ export function Order({ order, state, api, notify }: Props) {
                     {translate('重新录入')}
                   </button>
                   <button
+                    disabled={blocked}
                     onClick={() => {
                       consent.reset()
                       setEnd(s.original)
@@ -360,7 +491,7 @@ export function Order({ order, state, api, notify }: Props) {
                     return
                   }
                   if (await api.submit({ ...ref, kind: 'cancelEmpty' })) {
-                    notify(label + ' 空桌已撤销')
+                    notify(label + (resumed ? ' 续单已撤销' : ' 空桌已撤销'))
                     go('floor')
                   }
                 }}
@@ -368,34 +499,62 @@ export function Order({ order, state, api, notify }: Props) {
                 {translate(
                   order.mode
                     ? '撤销快单'
-                    : hasBill
-                      ? '撤销已送订单并关桌'
-                      : order.portions.length
-                        ? '撤销未送订单并关桌'
-                        : '撤销空桌',
+                    : resumed
+                      ? '撤销续单'
+                      : hasBill
+                        ? '撤销已送订单并关桌'
+                        : order.portions.length
+                          ? '撤销未送订单并关桌'
+                          : '撤销空桌',
                 )}
               </button>
             </>
           )}
-          <Lines
-            order={order}
-            selection={{
-              ids: selected,
-              toggle,
-              resume: (portionId) => void api.submit({ ...ref, kind: 'resumePortion', portionId }),
-              fire: (id) => {
+          {session?.groupId &&
+            order.portions
+              .filter((p) => p.shared && p.status !== 'cancelled')
+              .map((p) => (
+                <div className="row review" key={p.id}>
+                  <span>
+                    {translate('跨桌共享')} · {p.code} · {translate('归属')} {session.sourceTableId}
+                  </span>
+                  <button
+                    className="secondary"
+                    disabled={blocked}
+                    onClick={() => void api.submit({ ...ref, kind: 'resolveShared', portionId: p.id })}
+                  >
+                    {translate('确认归属')}
+                  </button>
+                </div>
+              ))}
+          {!!order.splitPaid && <PaidNotes order={order} api={api} />}
+          <fieldset disabled={blocked || pendingCash}>
+            <Lines
+              order={order}
+              selection={{
+                ids: selected,
+                toggle,
+                resume: (portionId) => void api.submit({ ...ref, kind: 'resumePortion', portionId }),
+                fire: (id) => {
+                  api.clear()
+                  consent.reset()
+                  setConfirmation({ kind: 'firePortion', version: order.version, ids: [id] })
+                },
+              }}
+              edit={(portionId) => {
                 api.clear()
-                consent.reset()
-                setConfirmation({ kind: 'firePortion', version: order.version, ids: [id] })
-              },
-            }}
-            edit={(portionId) => {
-              api.clear()
-              setEditing({ portionId, version: order.version })
-            }}
-          />
+                setEditing({ portionId, version: order.version })
+              }}
+            />
+          </fieldset>
         </div>
         <div className="totals">
+          {!!order.splitPaid && (
+            <div className="row">
+              <span>{translate('累计实收')}</span>
+              <b>{money(order.splitPaid)}</b>
+            </div>
+          )}
           <div className="row">
             <strong>{translate('预计总额')}</strong>
             <h1>{money(order.total)}</h1>
@@ -412,7 +571,7 @@ export function Order({ order, state, api, notify }: Props) {
           {(waiting || !hasBill) && (
             <button
               className="primary"
-              disabled={!selected.length}
+              disabled={blocked || !selected.length}
               onClick={() => {
                 api.clear()
                 consent.reset()
@@ -426,9 +585,11 @@ export function Order({ order, state, api, notify }: Props) {
           {hasBill && (
             <button
               className={waiting ? 'secondary' : 'primary'}
-              disabled={waiting || !count || due <= 0}
+              disabled={stopCash || unresolved || waiting || !count || due <= 0}
               onClick={() => {
                 api.clear()
+                review(false)
+                setCash('')
                 setConfirmation({ kind: 'cash', version: order.version })
               }}
             >
@@ -454,6 +615,7 @@ export function Order({ order, state, api, notify }: Props) {
         </Modal>
       )}
       {discount && <Discount api={api} order={order} close={() => setDiscount(false)} />}
+      {splitting && <SplitWorkspace api={api} order={order} close={() => setSplitting(false)} />}
       {editing && (
         <PortionEditor
           order={order}
@@ -485,13 +647,13 @@ export function Order({ order, state, api, notify }: Props) {
           {stale && <div role="alert">{translate('订单已更新，请关闭后重新核对。')}</div>}
           <Approval
             mode={state.store.approvalMode}
-            action={order.mode ? '撤单' : '关桌'}
+            action={order.mode || resumed ? '撤单' : '关桌'}
             required
             disabled={disabled || !!stale}
             back={() => setConfirmation(undefined)}
             submit={async (authorization) => {
               if (await api.submit({ ...ref, kind: 'cancelSent', ...authorization })) {
-                notify(label + (order.mode ? ' 已撤单' : ' 已撤销订单并关桌'))
+                notify(label + (resumed ? ' 续单已撤销' : order.mode ? ' 已撤单' : ' 已撤销订单并关桌'))
                 go('floor')
               }
             }}
@@ -560,17 +722,31 @@ export function Order({ order, state, api, notify }: Props) {
                   inputMode="decimal"
                   value={cash}
                   onChange={(e) => {
+                    review(false)
                     if (/^\d{0,6}(\.\d{0,2})?$/.test(e.target.value)) setCash(e.target.value)
                   }}
                 />
               </label>
               <div className="grid grid-cols-4 gap-3 py-4">
-                {[money(due).slice(1), '30', '50', '100'].map((v, i) => (
-                  <button className="secondary" key={i} onClick={() => setCash(v)}>
+                {[money(due).slice(1), ...cashKeys(due).map((n) => String(n / 100))].map((v, i) => (
+                  <button
+                    className="secondary"
+                    key={i}
+                    onClick={() => {
+                      review(false)
+                      setCash(v)
+                    }}
+                  >
                     {translate(i ? '$' + v : '正好')}
                   </button>
                 ))}
               </div>
+              {large && (
+                <label>
+                  <input type="checkbox" checked={reviewed} onChange={(e) => review(e.target.checked)} />
+                  {translate('已核对大额找零')}
+                </label>
+              )}
               <div className="row py-5">
                 <h3>{translate('找零')}</h3>
                 <h1>{translate(tendered >= due ? money(tendered - due) : cash ? '现金不足' : '—')}</h1>
@@ -582,7 +758,9 @@ export function Order({ order, state, api, notify }: Props) {
             disabled={
               disabled ||
               stale ||
-              (dialog === 'cash' ? waiting || tendered < due : sending && !batch.length)
+              (dialog === 'cash'
+                ? stopCash || unresolved || waiting || tendered < due || (large && !reviewed)
+                : sending && !batch.length)
             }
             onClick={() => void confirm()}
           >
@@ -590,7 +768,9 @@ export function Order({ order, state, api, notify }: Props) {
               dialog === 'cancelDraft'
                 ? order.mode
                   ? '确认撤单'
-                  : '确认关桌'
+                  : resumed
+                    ? '确认撤销续单'
+                    : '确认关桌'
                 : dialog === 'send'
                   ? '确认提交'
                   : dialog === 'firePortion'

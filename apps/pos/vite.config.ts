@@ -13,6 +13,19 @@ export default defineConfig(({ mode }) => {
   const target = 'http://127.0.0.1:' + port(env.STORE_PORT, 4310)
   return {
     plugins: [react(), tailwindcss()],
+    // Keep checkout available without a later network fetch. The stable React
+    // runtime and the frequently changing terminal code can be cached separately.
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'react-runtime', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            ],
+          },
+        },
+      },
+    },
     envDir: root,
     server: {
       host: '127.0.0.1',

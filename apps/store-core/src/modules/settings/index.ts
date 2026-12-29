@@ -141,7 +141,7 @@ export async function configure(tx: Tx, c: Extract<Command, { kind: 'settings' }
       version,
       body: JSON.stringify({ ...data, logo }),
       at,
-      actor: 'Demo Lin',
+      actor: c.actor ?? 'Demo Lin',
       approvedBy: c.approvedBy,
       terminal: c.terminal,
       reason: c.reason!.trim(),

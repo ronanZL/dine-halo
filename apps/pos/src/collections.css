@@ -1,0 +1,67 @@
+.modal:has(.collection) {
+  width: min(94vw, 1050px);
+}
+.collection {
+  display: grid;
+  gap: 14px;
+}
+.collect-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.collect-columns section {
+  background: var(--wash);
+  padding: 16px;
+  border-radius: 14px;
+  max-height: 58vh;
+  overflow: auto;
+}
+.collection label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  flex-wrap: wrap;
+}
+.collection input[type='checkbox'] {
+  width: 24px;
+  height: 24px;
+  accent-color: var(--green);
+}
+.collection strong,
+.collection input.cash {
+  margin-left: auto;
+}
+.collection select {
+  background: white;
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 8px;
+}
+.collection article {
+  background: white;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.collection article:has(:checked) {
+  background: var(--pale);
+  border-color: var(--green);
+}
+.collection .row {
+  margin: 10px 0;
+}
+.collect-columns .billing-tools {
+  margin: 12px 0;
+}
+.collection .pending-link {
+  min-height: 44px;
+  background: #fff0d9;
+  color: #8e390b;
+}
+.collection select:focus {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}

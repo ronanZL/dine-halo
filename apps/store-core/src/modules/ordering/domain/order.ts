@@ -4,6 +4,7 @@ export type OrderAction =
   | 'discount'
   | 'endSwap'
   | 'add'
+  | 'resolveShared'
   | 'editPortion'
   | 'holdPortion'
   | 'resumePortion'
@@ -20,6 +21,7 @@ const transitions: Record<OrderAction, Partial<Record<Status, Status>>> = {
   changeMode: { draft: 'draft' },
   discount: { sent: 'sent' },
   endSwap: { sent: 'sent' },
+  resolveShared: { draft: 'draft', sent: 'sent' },
   add: { draft: 'draft', sent: 'sent' },
   editPortion: { draft: 'draft', sent: 'sent' },
   holdPortion: { draft: 'draft', sent: 'sent' },

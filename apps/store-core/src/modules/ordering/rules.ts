@@ -5,9 +5,10 @@ import type { OrderId, PortionId } from '@dinehalo/domain-primitives'
 import { requireRule, Rejected } from '../../platform/errors.ts'
 import type { Tx } from '../../platform/schema.ts'
 import { authorize, catalog, current } from '../menu/index.ts'
-import { adjustCheck } from '../billing/index.ts'
+import { adjustCheck, splitState } from '../billing/index.ts'
 
 export async function beforeChange(tx: Tx, orderId: OrderId, c: Extract<Command, { orderId: string }>) {
+  if (c.kind !== 'add' && c.kind !== 'discount' && c.kind !== 'cancelPortion') return
   const rows = await tx
     .selectFrom('portions as p')
     .innerJoin('items as i', 'i.id', 'p.item_id')
@@ -18,19 +19,45 @@ export async function beforeChange(tx: Tx, orderId: OrderId, c: Extract<Command,
     .execute()
   const lines = rows.map((r) => ({ ...r, line: JSON.parse(r.snapshot) as PriceSnapshot }))
   const whole = lines.some((r) => r.line.whole)
-  if (c.kind !== 'discount') {
-    if (c.kind === 'add' || c.kind === 'cancelPortion' || (c.kind === 'editPortion' && c.choices))
-      requireRule(!whole, 'DISCOUNT_LOCK')
+  if (c.kind === 'add') {
+    requireRule(!whole, 'DISCOUNT_LOCK')
+    return
+  }
+  const paid = new Set(
+    (
+      await tx.selectFrom('paid_lines').select('portion_id').where('order_id', '=', orderId).execute()
+    ).map((r) => r.portion_id),
+  )
+  if (c.kind === 'cancelPortion') {
+    requireRule(!paid.has(c.portionId as PortionId), 'PAID_LOCK')
+    // Once paid, a return reverses only the recorded price and discount of this line.
+    requireRule(!whole || (paid.size > 0 && !c.swap), 'DISCOUNT_LOCK')
     return
   }
   authorize(c)
-  const selected = lines.filter((l) => !c.portionId || c.portionId === l.id)
+  requireRule(!c.portionId || !c.billId, 'INVALID')
+  let selected = lines.filter((l) => !c.portionId || c.portionId === l.id)
+  if (c.billId) {
+    const { splits } = await splitState(tx)
+    const bill = splits.find((s) => s.orderIds.includes(orderId))?.bills.find((b) => b.id === c.billId)
+    requireRule(bill, 'INVALID_SPLIT')
+    const included = new Set(bill.portionIds)
+    const shares = new Map(bill.pieces?.map((p) => [p.portionId, p.total]))
+    selected = lines.filter(
+      (l) => !paid.has(l.id) && (included.has(l.id) || shares.get(l.id) === l.line.total),
+    )
+  } else if (c.portionId) {
+    requireRule(!paid.has(c.portionId as PortionId), 'PAID_LOCK')
+  } else requireRule(!paid.size, 'PAID_LOCK')
   requireRule(selected.length, 'EMPTY')
   requireRule(
     selected.every((l) => l.status === 'sent'),
     'UNSENT',
   )
-  requireRule(c.portionId ? !whole : !lines.some((l) => l.line.deal && !l.line.whole), 'DISCOUNT_LOCK')
+  requireRule(
+    c.portionId || c.billId ? !whole : !lines.some((l) => l.line.deal && !l.line.whole),
+    'DISCOUNT_LOCK',
+  )
   const deal = c.mode === 'remove' ? undefined : { mode: c.mode, value: c.value }
   requireRule(
     deal ? !selected.some((l) => l.line.deal) : selected.some((l) => l.line.deal),
@@ -44,6 +71,17 @@ export async function beforeChange(tx: Tx, orderId: OrderId, c: Extract<Command,
       deal,
       !c.portionId,
     )
+    // Preserve the bill's exact reduction, without marking the whole order as discounted.
+    if (c.billId && deal) {
+      for (const line of updated) {
+        delete line.whole
+        if (line.discount) line.deal = { mode: 'fixed', value: line.discount }
+        else {
+          delete line.deal
+          delete line.discount
+        }
+      }
+    }
   } catch {
     throw new Rejected('INVALID')
   }

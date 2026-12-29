@@ -1,0 +1,154 @@
+.modal:has(.billing) {
+  width: min(96vw, 1340px);
+  padding: 16px 22px;
+  max-height: 96vh;
+}
+.billing {
+  margin-top: 8px;
+  display: grid;
+  gap: 10px;
+}
+.billing-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.billing button {
+  min-height: 42px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+.billing button:not(.primary) {
+  color: var(--green);
+  background: var(--pale);
+}
+.billing button[aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+}
+.billing-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 16px;
+  min-height: 275px;
+  height: clamp(275px, calc(94vh - 300px), 730px);
+}
+.billing-columns section {
+  overflow: auto;
+  min-height: 0;
+  padding: 6px;
+}
+.billing-source {
+  margin-top: 12px;
+}
+.billing-source label,
+.join-checks label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.billing-source label:has(:checked) {
+  background: var(--pale);
+}
+.billing-source span {
+  overflow-wrap: anywhere;
+}
+.billing-source span:last-child {
+  margin-left: auto;
+  text-align: right;
+  min-width: 80px;
+}
+.billing small {
+  display: block;
+}
+.billing input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--green);
+  flex-shrink: 0;
+}
+.billing-columns article {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  margin-bottom: 12px;
+  background: var(--wash);
+}
+.billing-columns article p {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.billing-columns input[type='text'] {
+  width: 120px;
+  flex: 1;
+  min-width: 105px;
+  border-radius: 8px;
+  border: 1px solid #93aaa3;
+  background: white;
+  min-height: 42px;
+  padding: 0 8px;
+}
+.billing-columns article button {
+  padding: 0 10px;
+}
+.split-money {
+  text-align: right;
+  margin-top: 8px;
+}
+.billing footer {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.billing footer strong {
+  margin-right: auto;
+}
+.share-panel label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.share-panel select,
+.share-panel input:not([type='checkbox']) {
+  background: white;
+  border: 1px solid #93aaa3;
+  min-height: 42px;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+.share-panel input:not([type='checkbox']) {
+  width: 100px;
+}
+.share-grid {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 14px;
+}
+.share-grid section {
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--wash);
+  max-height: 42vh;
+  overflow: auto;
+}
+.share-grid label {
+  flex-wrap: wrap;
+}
+.share-row {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.share-row .row {
+  flex-wrap: wrap;
+}
+.share-row small {
+  margin-top: 5px;
+}
+.share-grid h3 {
+  margin-top: 8px;
+}

@@ -2,6 +2,18 @@
 
 [启动与演示](../../README.md) · [验收](../specs/m1.md) · [协作规范](ai-workflow.md)
 
+## M4 及后续版本的回归
+
+在当前工作树激活工具链、安装依赖后从根目录执行。切勿使用真实门店库。完整检查已包含下列专项使用的用例，日常按需选跑。
+
+| 命令 | 范围 |
+| --- | --- |
+| `pnpm test:m4` | 构建本树应用，运行四档晚市、合桌重启、英文触控、零元账、样单隔离和回执重试，再运行进程中断恢复。结果目录为 `.local/test/m4-smoke-results`，保留全检截图。 |
+| `node --test tooling/m4-evidence.test.mjs` | 校验规格、试用记录、证据表的 90 个编号唯一且一致，检查引用文件。只检查索引，不执行交易用例。 |
+| `pnpm check` | 类型、规范、边界、格式、场景索引、全部 Vitest、构建、四档 Playwright 和[恢复演练](m4-recovery.md)。 |
+
+Playwright 会重建默认结果目录，重复定位时可加 `--output=.tools/m4-retest`。例如在构建后运行 `pnpm exec playwright test dinner.spec.ts -g E01 --project=1280 --repeat-each=3 --output=.tools/m4-retest`。诊断记录、数据库和密钥留在本机。
+
 ## 工作树与启动
 
 [项目术语](../architecture/system-design.md#项目术语)中的门店主机是物理设备。M1 在同一台开发电脑上运行门店核心服务和浏览器收银终端。[客户安装与运行](../product/store-operations.md#客户安装与运行)另述 Windows 服务和 Electron 的交付规划。
@@ -150,3 +162,23 @@ M3.7 追加 010_settings。先停服，保留升级前一致备份和匹配密�
 日常 /api/state 仅含当前设置，GET /api/settings/history 返回 rows 和 logos，历史中的非空 logo 值为字典键。升级门店核心服务与收银终端后刷新页面。用 pnpm --filter @dinehalo/store-core test 复跑迁移及交易测试，再执行 pnpm check。故障注入仅用于临时测试库。
 
 执行 pnpm check 复跑全量检查。专项先执行 pnpm build，再执行 pnpm exec vitest run packages/pricing/test/settings.test.ts apps/store-core/test/settings.test.ts 与 pnpm exec playwright test settings.spec。参见[手动核验](m3-7-review.md)。
+
+### M4.0 升级与复跑
+
+M4.1 在 `012_foundation` 后追加 `013_floor`，M4.2 追加 `014_service`，M4.3 追加 `015_groups`，M4.4 追加 `016_splits`。首次启动即执行结构升级。M4.5 沿用 016 迁移，在分账方案中增加可选分摊规则和逐份金额。M4.6 增加 `017_settlements`，保留旧整单流水及已存方案，新增按账收款流水与逐份金额。所有收银终端与 Store Core 一起升级，复跑[分别付现与重启核对](m4-settlements.md)。使用 `pnpm trial:m4` 创建[独立试用样单](m4-review.md)，按[恢复演练](m4-recovery.md)验证进程中断和备份恢复。M4.7 沿用 017，保留旧报表，使用[晚市试用清单](m4-closing.md)检查回执核实、清台、日结和同日重开。复跑[均分与分摊](m4-shares.md)确认旧方案可读且尾差重启不变。只对本工作树的虚构样本操作。
+
+1. 先核实未决命令，停服，保留一致数据库备份与匹配的联系方式密钥。先在独立副本验证。升级前记录旧营业日、活动桌、订单号、已付金额、暂缓份和已付未取单。不要把库或密钥提交到仓库。
+2. 启动 Store Core 后检查迁移登记至 017，核对旧日结未变、原交易可查、历史已付桌号仍可见。刷新收银终端。原已成功的旧命令重放仍返回旧回执，允许缺少新字段。新开桌必须填写人数。旧活动桌缺失人数时显示待补，可在点餐页更正。没有可靠来源的负责人、录入人和收款人留空。未指定负责人的桌可从「服务员交接」指定负责人。核对升级前已送任务、差异票、现金流水桌号及开桌人，切勿按当前操作人推断历史。升级不会自动合桌或拆分旧账。已送厨的活动堂食单沿用整桌一账。按[分账走查](m4-splits.md)核对保存、恢复和收款限制。继续按[合桌走查](m4-groups.md)核对腾桌、清台与旧回执重试。
+3. 用测试样单验证送厨、改退、优惠、收现与日结。HTTP 快照中的 check.allocations 对应已送有效份，payment.allocations 合计等于净收。账单版本从 1 起，送厨追加、已送改退涉及应收、优惠、撤销和付款会更新。界面仍只提供整单现金结账。默认手动清台，收款后重启应保留待清台状态、等待起点与最后付款。选择「继续加菜」或确认离店后清台。切换自动模式仅影响此后结清的桌。
+4. 若升级因历史金额、冻结明细、外键或迁移登记异常而中止，保留原文件，检查迁移版本与错误，禁止手改金额、删版本登记或强行跳过。核对一致备份和对应密钥再恢复，启动旧版须使用旧库副本。升级后产生新交易时不得直接覆盖回退。
+
+自动化复跑使用独立临时库。根目录激活工具链后执行下列命令。
+
+```powershell
+pnpm shared
+pnpm exec vitest run apps/store-core/test/m40 apps/store-core/test/m41 apps/store-core/test/m42 packages/pricing/test/allocation.test.ts
+pnpm --filter @dinehalo/store-core test
+pnpm check
+```
+
+[实施记录](m4-plan.md) · [验收场景 F05](../specs/m4-acceptance.md) · [桌图交互](m4-floor.md) · [转桌与交接](m4-service.md)

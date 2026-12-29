@@ -4,13 +4,14 @@ import type { Command, Receipt, Result, ApprovalMode } from '@dinehalo/contracts
 import { Rejected, requireRule } from './errors.ts'
 import type { DB, Tx } from './schema.ts'
 import { dispatch } from '../dispatch.ts'
+import { watchEarlierOrders } from '../modules/dining/index.ts'
 
 function audit(c: Command, requestId: string, at: string) {
   return {
     command_id: c.commandId,
     request_id: requestId,
     at,
-    actor: 'Demo Lin',
+    actor: c.actor ?? 'Demo Lin',
     terminal: c.terminal,
     kind: c.kind,
     day_id: 'dayId' in c ? (c.dayId as BusinessDayId) : null,
@@ -37,7 +38,14 @@ export async function execute(
     .digest('hex')
   const at = new Date().toISOString()
   const event = audit(c, requestId, at)
-  const target = 'orderId' in c ? c.orderId : 'tableId' in c ? c.tableId : (event.day_id ?? 'pine')
+  const target =
+    'sessionId' in c
+      ? c.sessionId
+      : 'orderId' in c
+        ? c.orderId
+        : 'tableId' in c
+          ? c.tableId
+          : (event.day_id ?? 'pine')
   const remember = (tx: Tx) =>
     tx
       .insertInto('commands')
@@ -54,7 +62,14 @@ export async function execute(
         .executeTakeFirstOrThrow()
       requireRule(prev.fingerprint === fingerprint, 'COMMAND_MISMATCH')
       if (prev.result) return JSON.parse(prev.result) as Receipt
-      const { portionChange, orderTransition, ...receipt } = await dispatch(tx, c, at, mode)
+      const refreshFloor = await watchEarlierOrders(tx, c)
+      const { diningChange, portionChange, orderTransition, ...receipt } = await dispatch(
+        tx,
+        c,
+        at,
+        mode,
+      )
+      await refreshFloor?.()
       const detail = JSON.stringify({
         target,
         ...(c.kind === 'closeDay' && c.carry ? { carry: c.carry } : {}),
@@ -72,11 +87,17 @@ export async function execute(
             : c.kind === 'closeDay'
               ? 'open -> closed'
               : 'free -> occupied'),
+        ...((c.kind === 'cash' || c.kind === 'payBills') && c.requireReceipt
+          ? { requireReceipt: true, paid: c.tendered - receipt.change! }
+          : {}),
         tendered: c.kind === 'cash' ? c.tendered : undefined,
         item: c.kind === 'add' || c.kind === 'quick' ? c.code : undefined,
         fromVersion: 'version' in c ? c.version : undefined,
         seatNo: c.kind === 'add' ? (c.seatNo ?? null) : undefined,
+        ...(c.kind === 'add' && c.shared ? { shared: true } : {}),
+        ...('assistedBy' in c && c.assistedBy ? { assistedBy: c.assistedBy } : {}),
         ...portionChange,
+        ...diningChange,
         ...('reason' in c ? { reason: c.reason?.trim() } : {}),
         ...('approvedBy' in c ? { approvedBy: c.approvedBy } : {}),
         ...(c.kind === 'cancelPortion' ? { restock: c.restock } : {}),

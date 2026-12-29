@@ -110,6 +110,7 @@ export function Options({
 }
 
 export function DishGrid({
+  blocked,
   state,
   api,
   hasBill,
@@ -119,6 +120,7 @@ export function DishGrid({
   api: Store
   hasBill: boolean
   pick: (offer: Offer) => void
+  blocked?: boolean
 }) {
   const [manage, setManage] = useState('')
   const [search, setSearch] = useState('')
@@ -184,6 +186,7 @@ export function DishGrid({
               <button
                 className="dish"
                 disabled={
+                  blocked ||
                   !!o.blocked ||
                   (!modern &&
                     !stock.get(o.code)?.remaining &&

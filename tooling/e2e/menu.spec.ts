@@ -1,3 +1,4 @@
+import { confirmTable } from './dining.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { mkdirSync, mkdtempSync } from 'node:fs'
@@ -52,7 +53,7 @@ test('A24 A26 two terminals preview, activate, order and discount', async ({ pag
     await expect(peer.getByText(/其他终端已更新/)).toBeVisible()
     await click('开启营业日')
     await click(/A03/)
-    await click('确认开桌')
+    await confirmTable(page, 2)
     await click(/F2/)
     const dialog = page.getByRole('dialog')
     await dialog

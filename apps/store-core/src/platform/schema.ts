@@ -13,8 +13,57 @@ import type {
   DiningSessionId,
   Version,
 } from '@dinehalo/domain-primitives'
-import type { Collection, Action, QuickMode, PortionView } from '@dinehalo/contracts'
+import type { ServicePolicy, Collection, Action, QuickMode, PortionView } from '@dinehalo/contracts'
 export interface Schema {
+  settlements: {
+    id: PaymentId
+    day_id: BusinessDayId
+    plan_id: string
+    command_id: string
+    at: string
+    actor: string
+    terminal: string
+    tendered: number
+    paid: number
+    change: number
+  }
+  paid_bills: { bill_id: string; settlement_id: PaymentId; detail: string }
+  paid_lines: {
+    bill_id: string
+    portion_id: PortionId
+    order_id: OrderId
+    subtotal: number
+    discount: number
+    tax: number
+    total: number
+    origin: string
+    table_id: TableId
+  }
+  pending_bills: { portion_id: PortionId; bill_id: string }
+  cash_settings: { id: number; amount: number; configured: number }
+  paid_notes: { command_id: string; portion_id: PortionId; note: string; actor: string; at: string }
+  split_quotes: { plan_id: string; token: string }
+  split_policy: { id: number; mode: 'table' | 'seat' }
+  split_orders: {
+    order_id: OrderId
+    mode: 'table' | 'seat'
+    plan_id: string | null
+    version: number | null
+  }
+  split_bills: { id: string; number: Generated<number> }
+  split_plans: { id: string; version: number; command_id: string; automatic: number; document: string }
+  dining_groups: { id: string; day_id: BusinessDayId; created: string; ended: string | null }
+  group_members: {
+    group_id: string
+    session_id: DiningSessionId
+    source: TableId
+    location: TableId
+    previous_server: string | null
+    position: number
+    ended: string | null
+  }
+  vacancies: { id: string; group_id: string; table_id: TableId; at: string; cleared: string | null }
+  shared_portions: { portion_id: PortionId; group_id: string; resolved: string | null }
   day_context: { day_id: BusinessDayId; zone: string; cutoff: number; estimated: number }
   setting_logos: { id: Generated<number>; image: string }
   settings: {
@@ -36,12 +85,38 @@ export interface Schema {
     closed: string | null
     report: string | null
   }
+  service_policy: ServicePolicy & { id: number }
+  service_origins: { session_id: DiningSessionId; server: string | null }
+  portion_service: {
+    portion_id: PortionId
+    table_id: TableId | null
+    entered_by: string | null
+    credited_to: string | null
+  }
+  payment_service: { payment_id: PaymentId; table_id: TableId | null; collected_by: string | null }
+  task_service: { task_id: TaskId; table_id: TableId | null }
+  ticket_service: { command_id: string; table_id: TableId | null }
+  dining_policy: { id: number; mode: 'auto' | 'manual'; version: number }
+  dining_sessions: {
+    session_id: DiningSessionId
+    version: number
+    guests: number | null
+    present: number | null
+    server: string | null
+    settled_at: string | null
+  }
   sessions: { id: DiningSessionId; day_id: BusinessDayId; started: string; completed: string | null }
   contacts: { order_id: OrderId; cipher: string; ended: string | null }
   contact_store: { id: number; check_value: string }
   pickups: Omit<Collection, 'contact'> & { order_id: OrderId }
   quick_sessions: { session_id: DiningSessionId; day_id: BusinessDayId; pickup: number; mode: QuickMode }
-  assignments: { session_id: DiningSessionId; table_id: TableId; released: string | null }
+  assignments: {
+    id: Generated<number>
+    session_id: DiningSessionId
+    table_id: TableId
+    assigned: string
+    released: string | null
+  }
   orders: {
     id: OrderId
     session_id: DiningSessionId
@@ -111,7 +186,22 @@ export interface Schema {
     reason: string
     approved_by: string
   }
-  checks: { id: CheckId; order_id: OrderId; due: number; status: 'open' | 'paid' | 'cancelled' }
+  checks: {
+    id: CheckId
+    order_id: OrderId
+    due: number
+    version: Generated<number>
+    status: 'open' | 'paid' | 'cancelled'
+  }
+  check_allocations: {
+    check_id: CheckId
+    portion_id: PortionId
+    subtotal: number
+    discount: number
+    tax: number
+    total: number
+  }
+  payment_allocations: { payment_id: PaymentId; check_id: CheckId; amount: number }
   payments: {
     id: PaymentId
     check_id: CheckId

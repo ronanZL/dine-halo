@@ -1,7 +1,20 @@
 import { expect, it } from 'vitest'
 import { demoManager, type Command } from '@dinehalo/contracts'
 import { demoMenu } from '@dinehalo/pricing'
-import { post, base, ok, fail, start, state, send, sql, restart, add, close } from './harness.ts'
+import {
+  autoClear,
+  post,
+  base,
+  ok,
+  fail,
+  start,
+  state,
+  send,
+  sql,
+  restart,
+  add,
+  close,
+} from './harness.ts'
 const approval = { approvedBy: demoManager, reason: '厨房核实' } as const
 function activate() {
   const menu = demoMenu()
@@ -95,6 +108,7 @@ it('A11-A12 A18-A19 A25 isolated positions, stock and reversal', async () => {
   expect((await state()).stock.find((s) => s.code === 'C12')?.remaining).toBe(2)
 })
 it('A21-A23 A25 verifies cash, exact portions, discount lock and report', async () => {
+  await autoClear()
   const r = await start()
   const c = activate()
   c.menu.products.find((p) => p.code === 'C12')!.tax = 825
@@ -298,7 +312,8 @@ it('A03 A05 A18 forged paths, mixed pools, rollback and last serving', async () 
   await fail(send({ ...r, version: 2 }, id), 'STOCK_SHORTAGE')
   expect((await state()).catalog.pools.find((p) => p.id === 'general-tso')?.remaining).toBe(20)
   await ok({ ...set, ...base(), amount: 1, version: 2 })
-  const other = (await ok({ ...base(), kind: 'seat', dayId: r.dayId, tableId: 'A04' })).entityId
+  const other = (await ok({ ...base(), kind: 'seat', guests: 2, dayId: r.dayId, tableId: 'A04' }))
+    .entityId
   const second = (await ok({ ...family, ...base(), orderId: other })).portionId!
   const results = await Promise.all([
     post(send({ ...r, version: 2 }, id)),

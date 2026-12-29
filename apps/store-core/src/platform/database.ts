@@ -1,3 +1,9 @@
+import * as settlements from './migrations/017-settlements.ts'
+import * as splits from './migrations/016-splits.ts'
+import * as groups from './migrations/015-groups.ts'
+import * as service from './migrations/014-service.ts'
+import * as floor from './migrations/013-floor.ts'
+import * as foundation from './migrations/012-foundation.ts'
 import * as quality from './migrations/011-quality.ts'
 import Database from 'better-sqlite3'
 import { mkdirSync } from 'node:fs'
@@ -41,6 +47,12 @@ export async function initialize(path: string) {
             '009_contacts': contacts,
             '010_settings': settings,
             '011_quality': quality,
+            '012_foundation': foundation,
+            '013_floor': floor,
+            '014_service': service,
+            '015_groups': groups,
+            '016_splits': splits,
+            '017_settlements': settlements,
           }
         },
       },

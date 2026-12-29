@@ -1,3 +1,4 @@
+import { confirmTable } from './dining.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { mkdirSync, mkdtempSync } from 'node:fs'
@@ -29,7 +30,7 @@ test('M2.6 · 8,4: continuous seat selection and two terminals editing the same 
     await page.goto(pos.url)
     await click('开启营业日')
     await click(/A03/)
-    await click('确认开桌')
+    await confirmTable(page, 2)
     await click(/T01/)
     await expect(button(page, '编辑第 1 份')).toContainText('全桌共享')
     await click('2 号座')
@@ -149,7 +150,7 @@ test('M2.7 · H1–H3: hand off a held dish, skip it in a batch and recover a lo
     await page.goto(pos.url)
     await click('开启营业日')
     await click(/A03/)
-    await click('确认开桌')
+    await confirmTable(page, 2)
     await click(/T01/)
     await click('2 号座')
     await click(/C12/)

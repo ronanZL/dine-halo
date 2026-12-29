@@ -1,3 +1,4 @@
+import { confirmTable } from './dining.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { join } from 'node:path'
 import { mkdirSync, mkdtempSync } from 'node:fs'
@@ -159,7 +160,7 @@ test('Q17 old host blocks quick entry, upgraded host accepts activated D12 and a
     await page.screenshot({ path: info.outputPath('quick-d12.png') })
     await click('堂食')
     await click(/A03/)
-    await click('确认开桌')
+    await confirmTable(page, 2)
     await click(/D12/)
     await expect(page.getByText(/共 1 份/)).toBeVisible()
     const s: State = await (await page.request.get(pos.url + '/api/state')).json()

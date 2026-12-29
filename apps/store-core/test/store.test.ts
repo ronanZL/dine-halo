@@ -5,6 +5,7 @@ import Database from 'better-sqlite3'
 import type { State } from '@dinehalo/contracts'
 import { createServer } from '../src/server.ts'
 import {
+  autoClear,
   app,
   file,
   base,
@@ -67,6 +68,12 @@ it('initializes an empty store once and reports healthy after migration', async 
     { name: '009_contacts' },
     { name: '010_settings' },
     { name: '011_quality' },
+    { name: '012_foundation' },
+    { name: '013_floor' },
+    { name: '014_service' },
+    { name: '015_groups' },
+    { name: '016_splits' },
+    { name: '017_settlements' },
   ])
   db.close()
 })
@@ -121,6 +128,7 @@ it('rolls back the first task and all order changes when the second insert fails
   expect((await state()).tasks).toHaveLength(2)
 })
 it('persists both portions, one payment, audit, history and close snapshot after restart', async () => {
+  await autoClear()
   const ref = await start()
   const a = (await ok(add(ref))).portionId!
   const b = (await ok(add({ ...ref, version: 2 }, ['hot', 'fried']))).portionId!
@@ -157,6 +165,7 @@ it('persists both portions, one payment, audit, history and close snapshot after
   await fail(seat(ref.dayId), 'DAY_CLOSED')
   const end = await state()
   expect(end.days[0]?.report).toEqual({
+    metrics: expect.objectContaining({ checks: 1, payments: 1 }),
     orders: 1,
     subtotal: 2740,
     tax: 0,
@@ -213,6 +222,7 @@ it('recovers a committed draft after a process exits inside the send transaction
 })
 
 it('rolls back cash and table release if the success receipt cannot be saved', async () => {
+  await autoClear()
   const ref = await start()
   const portionId = (await ok(add(ref))).portionId!
   await ok(send({ ...ref, version: 2 }, portionId))

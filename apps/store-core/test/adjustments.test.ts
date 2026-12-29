@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import { it, expect } from 'vitest'
 import type { ApprovalMode } from '@dinehalo/contracts'
 import {
+  autoClear,
   start,
   file,
   base,
@@ -111,6 +112,7 @@ it.each(['relaxed', 'tiered', 'strict'] as const)(
   },
 )
 it('3,7: latest content on void, immutable original and locked paid order', async () => {
+  await autoClear()
   const ref = await start()
   const a = (await ok({ ...add(ref), seatNo: 1 })).portionId!
   const b = (await ok({ ...add({ ...ref, version: 2 }, ['hot', 'fried']), seatNo: 2 })).portionId!

@@ -5,6 +5,7 @@ import { demoManager } from '@dinehalo/contracts'
 import { localMinute } from '@dinehalo/domain-primitives'
 import { app, file, base, open, ok, state, fail, sql, restart, send, close } from './harness.ts'
 import { initialize } from '../src/platform/database.ts'
+import { restoreQualityFixture } from './quality-fixture.ts'
 const phone = '2125550138'
 async function access(payload: object) {
   const r = await app.inject({
@@ -40,6 +41,7 @@ async function setup() {
 it('C01 008 migration fails atomically and preserves tail-only records', async () => {
   const c = await setup()
   const a = await ok(c)
+  restoreQualityFixture()
   sql(
     "DROP TABLE setting_logos; DROP TABLE day_context; DELETE FROM kysely_migration WHERE name='011_quality'; DROP TABLE settings; DELETE FROM kysely_migration WHERE name='010_settings'; DROP TABLE contacts; DROP TABLE contact_store; DELETE FROM kysely_migration WHERE name='009_contacts'; CREATE TRIGGER fault BEFORE INSERT ON kysely_migration WHEN NEW.name='009_contacts' BEGIN SELECT RAISE(ABORT,'test'); END",
   )
@@ -102,9 +104,12 @@ it('C07 retention starts at handover, not payment', async () => {
   const ref = { dayId: c.dayId, orderId: a.entityId }
   const bill = await ok(send({ ...ref, version: 1 }, a.portionId!))
   await ok({ ...ref, ...base(), kind: 'cash', version: 2, checkId: bill.checkId!, tendered: 2000 })
+  const view = { action: 'view', orderId: a.entityId, approvedBy: demoManager }
+  // The plain-text contact audit must not break closing or enter the sealed sales report.
+  expect((await access({ ...view, version: 3 })).phone).toBe(phone)
   await ok({ ...close(c.dayId), carry: [a.entityId] })
   await restart()
-  const view = { action: 'view', orderId: a.entityId, approvedBy: demoManager }
+  expect(JSON.stringify((await state()).days[0]!.report)).not.toContain(phone)
   expect((await access({ ...view, version: 3 })).phone).toBe(phone)
   await ok({ ...ref, ...base(), kind: 'pickup', step: 'ready', version: 3 })
   await ok({ ...ref, ...base(), kind: 'pickup', step: 'collect', version: 4 })

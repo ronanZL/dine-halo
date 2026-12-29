@@ -3,6 +3,7 @@ import { it, expect } from 'vitest'
 import { demoManager, type Settings } from '@dinehalo/contracts'
 import { app, base, ok, fail, open, state, send, restart, file, close, sql, post } from './harness.ts'
 import { initialize } from '../src/platform/database.ts'
+import { restoreQualityFixture } from './quality-fixture.ts'
 const config = async () => (await state()).settings![0]!
 const save = (data: Settings, version = 0) =>
   ({
@@ -15,6 +16,7 @@ const save = (data: Settings, version = 0) =>
     approvedBy: demoManager,
   }) as const
 it('B01 upgrade rollback and retry', async () => {
+  restoreQualityFixture()
   sql(
     "DROP TABLE setting_logos; DROP TABLE day_context; DELETE FROM kysely_migration WHERE name='011_quality'; DROP TABLE settings; DELETE FROM kysely_migration WHERE name='010_settings'; CREATE TRIGGER fault BEFORE INSERT ON kysely_migration WHEN NEW.name='010_settings' BEGIN SELECT RAISE(ABORT,'fail'); END",
   )

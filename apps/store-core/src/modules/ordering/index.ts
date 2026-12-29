@@ -12,8 +12,8 @@ import { newId, type Tx } from '../../platform/schema.ts'
 import { requireRule } from '../../platform/errors.ts'
 import { debit } from '../inventory/index.ts'
 import { createBatch, queueTasks } from '../kitchen/index.ts'
-import { addBatch, cash, cancelCheck } from '../billing/index.ts'
-import { finish } from '../dining/index.ts'
+import { addBatch, cash, cancelCheck, verifyWholeCheck, checkSplit } from '../billing/index.ts'
+import { locations, afterOrder, checkAssistance } from '../dining/index.ts'
 import { transition } from './domain/order.ts'
 import { changePortion, findPortion } from './portion.ts'
 export type { PortionChange } from './portion.ts'
@@ -48,7 +48,7 @@ export async function createQuick(
 
 export async function updateOrder(
   tx: Tx,
-  c: Exclude<Extract<Command, { orderId: string }>, { kind: 'pickup' }>,
+  c: Exclude<Extract<Command, { orderId: string }>, { kind: 'pickup' | 'addOn' }>,
   dayId: BusinessDayId,
   at: string,
   mode: ApprovalMode,
@@ -57,7 +57,9 @@ export async function updateOrder(
     .selectFrom('orders as o')
     .innerJoin('sessions as s', 'o.session_id', 's.id')
     .leftJoin('quick_sessions as q', 'q.session_id', 's.id')
-    .select(['q.mode', 'q.pickup'])
+    .leftJoin('dining_sessions as d', 'd.session_id', 's.id')
+    .leftJoin(locations(tx), 'a.session_id', 's.id')
+    .select(['q.mode', 'q.pickup', 'd.server', 'a.table_id', 'a.group_id', 'a.source'])
     .selectAll('o')
     .where('o.id', '=', c.orderId as OrderId)
     .where('s.day_id', '=', dayId)
@@ -67,15 +69,36 @@ export async function updateOrder(
   if (c.kind === 'discount') requireRule(order.status !== 'draft', 'UNSENT')
   const next = transition(c.kind, order)
   requireRule(next, 'INVALID_STATE')
+  if (!order.mode) {
+    requireRule(order.table_id, 'INVALID_STATE')
+    await checkAssistance(tx, c, order.server)
+  }
+  if (order.status === 'sent') await verifyWholeCheck(tx, order.id)
+  if (c.kind === 'cash' || c.kind === 'cancelSent') {
+    const payment = await tx
+      .selectFrom('paid_lines')
+      .select('bill_id')
+      .where('order_id', '=', order.id)
+      .executeTakeFirst()
+    requireRule(!payment, 'PAID_LOCK')
+    await checkSplit(tx, order.id, c.kind === 'cash')
+  }
   if ('seatNo' in c && c.seatNo != null) {
     const table = await tx
-      .selectFrom('assignments as a')
+      .selectFrom(locations(tx))
       .innerJoin('tables as t', 'a.table_id', 't.id')
       .select('t.seats')
       .where('a.session_id', '=', order.session_id)
-      .where('a.released', 'is', null)
       .executeTakeFirst()
-    requireRule(table && c.seatNo <= table.seats, 'INVALID_SEAT')
+    // Moving to a smaller table must not force a seat change on an existing dish.
+    if (!table || c.seatNo > table.seats) {
+      requireRule(
+        table &&
+          c.kind === 'editPortion' &&
+          (await findPortion(tx, order.id, c.portionId)).seat_no === c.seatNo,
+        'INVALID_SEAT',
+      )
+    }
   }
   const updated = await tx
     .updateTable('orders')
@@ -88,13 +111,20 @@ export async function updateOrder(
   const receipt = {
     entityId: order.id,
     version: next.version,
-    orderTransition:
-      order.status +
-      ' -> ' +
-      next.status +
-      (!order.mode && (next.status === 'paid' || next.status === 'cancelled')
-        ? ', occupied -> free'
-        : ''),
+    orderTransition: order.status + ' -> ' + next.status,
+  }
+  const complete = async () => {
+    const { transition, diningChange } = await afterOrder(
+      tx,
+      order.session_id,
+      at,
+      next.status === 'paid',
+    )
+    return {
+      ...receipt,
+      orderTransition: receipt.orderTransition + transition,
+      ...(diningChange ? { diningChange } : {}),
+    }
   }
   await beforeChange(tx, order.id, c)
   if (c.kind === 'cash' || c.kind === 'cancelSent')
@@ -183,8 +213,7 @@ export async function updateOrder(
         .where('order_id', '=', order.id)
         .executeTakeFirst()
       requireRule(!item, 'INVALID_STATE')
-      await finish(tx, order.session_id, at)
-      break
+      return complete()
     }
     case 'cancelSent':
     case 'cancelDraft': {
@@ -199,11 +228,9 @@ export async function updateOrder(
         requireRule(c.reason?.trim(), 'REASON_REQUIRED')
         requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
         const checkId = await cancelCheck(tx, order.id)
-        await finish(tx, order.session_id, at)
-        return { ...receipt, checkId }
+        return { ...(await complete()), checkId }
       }
-      await finish(tx, order.session_id, at)
-      break
+      return complete()
     }
     case 'holdPortion':
     case 'resumePortion': {
@@ -220,9 +247,47 @@ export async function updateOrder(
     }
     case 'editPortion':
     case 'cancelPortion':
-      return { ...receipt, ...(await changePortion(tx, order.id, c, at, mode)) }
-    case 'add':
-      return { ...receipt, portionId: await add(tx, order.id, c, at) }
+      return { ...receipt, ...(await changePortion(tx, order.id, c, at, mode, order.table_id)) }
+    case 'resolveShared': {
+      const p = await findPortion(tx, order.id, c.portionId)
+      requireRule(order.group_id && p.status !== 'cancelled', 'INVALID_STATE')
+      const resolved = await tx
+        .updateTable('shared_portions')
+        .set({ resolved: at })
+        .where('portion_id', '=', p.id)
+        .where('group_id', '=', order.group_id)
+        .where('resolved', 'is', null)
+        .returning('portion_id')
+        .executeTakeFirst()
+      requireRule(resolved, 'INVALID_STATE')
+      return {
+        ...receipt,
+        portionId: p.id,
+        orderTransition: 'shared -> assigned',
+        diningChange: { groupId: order.group_id, sessionId: order.session_id, tableId: order.source },
+      }
+    }
+    case 'add': {
+      const portionId = await add(tx, order.id, c, at)
+      if (c.shared) {
+        requireRule(order.group_id && c.seatNo == null, 'INVALID')
+        await tx
+          .insertInto('shared_portions')
+          .values({ portion_id: portionId, group_id: order.group_id, resolved: null })
+          .execute()
+      }
+      if (order.table_id)
+        await tx
+          .insertInto('portion_service')
+          .values({
+            portion_id: portionId,
+            table_id: order.table_id,
+            entered_by: c.actor ?? 'Demo Lin',
+            credited_to: order.server,
+          })
+          .execute()
+      return { ...receipt, portionId }
+    }
     case 'firePortion':
     case 'send': {
       // Legacy send requests without an explicit selection may only replay a saved receipt.
@@ -265,7 +330,7 @@ export async function updateOrder(
       await checkBatch(tx, c, lines, at)
       const batchNo = await createBatch(tx, order.id, c.commandId, at)
       await debit(tx, c.commandId, lines)
-      await queueTasks(tx, order.id, lines, c.commandId, at)
+      await queueTasks(tx, order.id, lines, c.commandId, at, order.table_id)
       const portionIds = lines.map((p) => p.id)
       await tx
         .updateTable('portions')
@@ -281,9 +346,18 @@ export async function updateOrder(
       return { ...receipt, checkId, batchNo, portionIds }
     }
     case 'cash': {
-      const payment = await cash(tx, order.id, c.checkId, c.tendered, at)
-      await finish(tx, order.session_id, at)
-      return { ...receipt, ...payment }
+      const pending = await tx
+        .selectFrom('shared_portions as sp')
+        .innerJoin('portions as p', 'p.id', 'sp.portion_id')
+        .innerJoin('items as i', 'i.id', 'p.item_id')
+        .select('p.id')
+        .where('i.order_id', '=', order.id)
+        .where('sp.resolved', 'is', null)
+        .where('p.status', '!=', 'cancelled')
+        .executeTakeFirst()
+      requireRule(!pending, 'GROUP_BLOCKED')
+      const payment = await cash(tx, order.id, c, at, order.table_id)
+      return { ...(await complete()), ...payment }
     }
   }
   return receipt

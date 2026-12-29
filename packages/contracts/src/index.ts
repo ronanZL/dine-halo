@@ -13,11 +13,28 @@ import type {
   DiningSessionId,
   Version,
 } from '@dinehalo/domain-primitives'
-import type { Offer, PriceSnapshot, Menu, Override } from '@dinehalo/pricing'
+import type { Offer, PriceSnapshot, Menu, Override, SharePiece, ShareRule } from '@dinehalo/pricing'
 const id = T.String({ pattern: '^[a-zA-Z0-9_-]{1,64}$' })
-const base = { commandId: id, terminal: T.String({ pattern: '^POS-[A-Za-z0-9-]{1,36}$' }) }
+export const demoStaff = ['Demo Lin', 'Demo Chen', 'Demo Wu', 'Demo Front'] as const
+export type Staff = (typeof demoStaff)[number]
+const staff = T.Union([
+  T.Literal(demoStaff[0]),
+  T.Literal(demoStaff[1]),
+  T.Literal(demoStaff[2]),
+  T.Literal(demoStaff[3]),
+])
+const base = {
+  actor: T.Optional(staff),
+  commandId: id,
+  terminal: T.String({ pattern: '^POS-[A-Za-z0-9-]{1,36}$' }),
+}
 const day = { ...base, dayId: id }
-const order = { ...day, orderId: id, version: T.Integer({ minimum: 1, maximum: 2147483647 }) }
+const order = {
+  ...day,
+  assistedBy: T.Optional(staff),
+  orderId: id,
+  version: T.Integer({ minimum: 1, maximum: 2147483647 }),
+}
 const seatNo = T.Union([T.Integer({ minimum: 1, maximum: 2147483647 }), T.Null()])
 const choices = T.Array(id, { maxItems: 12 })
 const strict = { additionalProperties: false }
@@ -201,7 +218,127 @@ export type SettingsVersion = {
   terminal: string
   reason: string
 }
+const servicePolicy = {
+  version,
+  handoff: T.Union([T.Literal('direct'), T.Literal('receiver'), T.Literal('manager')]),
+  assistance: T.Union([T.Literal('open'), T.Literal('owner'), T.Literal('approval')]),
+  credit: T.Union([T.Literal('item'), T.Literal('original'), T.Literal('last')]),
+}
+const serviceSchema = T.Object(servicePolicy, strict)
+export type ServicePolicy = Static<typeof serviceSchema>
+const serviceTarget = { sessionId: id, version, orderVersion: T.Union([version, T.Null()]) }
+const groupTargets = T.Array(T.Object(serviceTarget, strict), { minItems: 2 })
+const grouped = { ...day, groupId: id, targets: groupTargets }
+const splitMode = T.Union([T.Literal('table'), T.Literal('seat')])
+const splitTargets = T.Array(T.Object({ orderId: id, version }, strict), { minItems: 1 })
+const splitBill = T.Object(
+  { id: T.Optional(id), name: T.Optional(T.String({ maxLength: 40 })), portionIds: T.Array(id) },
+  strict,
+)
+const billIndex = T.Integer({ minimum: 0, maximum: 2147483647 })
+const shareRule = T.Object(
+  {
+    portionIds: T.Array(id, { minItems: 1 }),
+    method: T.Union([
+      T.Literal('people'),
+      T.Literal('selected'),
+      T.Literal('equal'),
+      T.Literal('percent'),
+      T.Literal('weights'),
+      T.Literal('amounts'),
+      T.Literal('single'),
+      T.Literal('remainder'),
+    ]),
+    targets: T.Array(
+      T.Object(
+        {
+          bill: billIndex,
+          value: T.Optional(version),
+          seats: T.Optional(T.Array(T.String({ minLength: 1, maxLength: 64 }))),
+        },
+        strict,
+      ),
+      { minItems: 1 },
+    ),
+    extras: T.Optional(T.Array(billIndex, { maxItems: 100000 })),
+  },
+  strict,
+)
+const selection = { ...day, planId: id, quote: T.String({ minLength: 1, maxLength: 512 }) }
 export const CommandSchema = T.Union([
+  T.Object(
+    {
+      ...selection,
+      kind: T.Literal('payBills'),
+      billIds: T.Array(id, { minItems: 1 }),
+      tendered: T.Integer({ minimum: 1, maximum: 99999999 }),
+      reviewed: T.Optional(T.Boolean()),
+      requireReceipt: T.Optional(T.Boolean()),
+    },
+    strict,
+  ),
+  T.Object(
+    { ...selection, kind: T.Literal('assignPending'), billIds: T.Array(id), portionId: id },
+    strict,
+  ),
+  T.Object(
+    {
+      ...day,
+      kind: T.Literal('notePaid'),
+      portionId: id,
+      note: T.String({ minLength: 1, maxLength: 160 }),
+    },
+    strict,
+  ),
+  T.Object({ ...order, kind: T.Literal('addOn') }, strict),
+  T.Object({ ...base, kind: T.Literal('changeLimit'), previous: version, amount: version }, strict),
+  T.Object({ ...base, kind: T.Literal('splitMode'), mode: splitMode, previous: splitMode }, strict),
+  T.Object({ ...day, kind: T.Literal('resetSplit'), targets: splitTargets }, strict),
+  T.Object(
+    {
+      ...day,
+      kind: T.Literal('saveSplit'),
+      targets: splitTargets,
+      bills: T.Array(splitBill),
+      rules: T.Optional(T.Array(shareRule)),
+      confirm: T.Boolean(),
+    },
+    strict,
+  ),
+  T.Object(
+    { ...day, kind: T.Literal('mergeTables'), targets: groupTargets, server: T.Optional(staff) },
+    strict,
+  ),
+  T.Object(
+    {
+      ...grouped,
+      kind: T.Literal('unmergeTables'),
+      restore: T.Optional(
+        T.Array(T.Object({ sessionId: id, server: T.Optional(staff), tableId: T.Optional(id) }, strict)),
+      ),
+    },
+    strict,
+  ),
+  T.Object(
+    { ...grouped, kind: T.Literal('vacateTable'), tableId: id, toTableId: id, portionIds: T.Array(id) },
+    strict,
+  ),
+  T.Object({ ...day, kind: T.Literal('clearVacancy'), vacancyId: id }, strict),
+  T.Object({ ...order, kind: T.Literal('resolveShared'), portionId: id }, strict),
+  T.Object({ ...base, kind: T.Literal('servicePolicy'), ...serviceSchema.properties }, strict),
+  T.Object({ ...day, kind: T.Literal('moveTable'), ...serviceTarget, tableId: id }, strict),
+  T.Object(
+    {
+      ...day,
+      kind: T.Literal('handoff'),
+      targets: T.Array(T.Object(serviceTarget, strict), { minItems: 1 }),
+      server: staff,
+      policyVersion: version,
+      confirmedBy: T.Optional(staff),
+      approvedBy: T.Optional(T.Literal(demoManager)),
+    },
+    strict,
+  ),
   T.Object({ ...management, kind: T.Literal('settings'), data: settings, version: money }, strict),
   T.Object(
     { ...management, kind: T.Literal('activate'), menu, draftVersion: T.Optional(money) },
@@ -244,6 +381,7 @@ export const CommandSchema = T.Union([
       ...order,
       ...authorization,
       kind: T.Literal('discount'),
+      billId: T.Optional(id),
       portionId: T.Optional(id),
       mode: T.Union([T.Literal('fixed'), T.Literal('percent'), T.Literal('remove')]),
       value: money,
@@ -252,7 +390,18 @@ export const CommandSchema = T.Union([
   ),
   T.Object({ ...order, ...authorization, kind: T.Literal('endSwap'), portionId: id }, strict),
   T.Object({ ...base, kind: T.Literal('openDay') }, strict),
-  T.Object({ ...day, kind: T.Literal('closeDay'), carry: T.Optional(T.Array(id)) }, strict),
+  T.Object({ ...day, kind: T.Literal('confirmCash'), paymentId: id }, strict),
+  T.Object(
+    {
+      ...day,
+      kind: T.Literal('closeDay'),
+      carry: T.Optional(T.Array(id)),
+      revision: T.Optional(T.Integer({ minimum: 0 })),
+      clear: T.Optional(T.Array(T.Object({ sessionId: id, version }, strict), { minItems: 1 })),
+      vacancies: T.Optional(T.Array(id, { minItems: 1, uniqueItems: true })),
+    },
+    strict,
+  ),
   T.Object({ ...day, kind: T.Literal('quick'), reservation, mode: fulfillment, ...dish }, strict),
   T.Object(
     {
@@ -264,11 +413,42 @@ export const CommandSchema = T.Union([
     strict,
   ),
   T.Object({ ...order, kind: T.Literal('changeMode'), reservation, mode: fulfillment }, strict),
-  T.Object({ ...day, kind: T.Literal('seat'), tableId: id }, strict),
+  // Pre-013 successful requests lack guests. Require it after receipt lookup.
+  T.Object({ ...day, kind: T.Literal('seat'), tableId: id, guests: T.Optional(version) }, strict),
+  T.Object(
+    {
+      ...day,
+      kind: T.Literal('guests'),
+      sessionId: id,
+      version,
+      action: T.Union([T.Literal('add'), T.Literal('leave'), T.Literal('correct')]),
+      count: version,
+    },
+    strict,
+  ),
+  T.Object({ ...day, kind: T.Literal('continueDining'), sessionId: id, version }, strict),
+  T.Object(
+    {
+      ...day,
+      kind: T.Literal('clearTables'),
+      targets: T.Array(T.Object({ sessionId: id, version }, strict), { minItems: 1 }),
+    },
+    strict,
+  ),
+  T.Object(
+    {
+      ...base,
+      kind: T.Literal('clearMode'),
+      version,
+      mode: T.Union([T.Literal('auto'), T.Literal('manual')]),
+    },
+    strict,
+  ),
   T.Object(
     {
       ...order,
       kind: T.Literal('add'),
+      shared: T.Optional(T.Boolean()),
       ...dish,
       replaces: T.Optional(id),
       seatNo: T.Optional(seatNo),
@@ -316,7 +496,12 @@ export const CommandSchema = T.Union([
     {
       ...order,
       kind: T.Literal('cash'),
+      reviewed: T.Optional(T.Boolean()),
+      requireReceipt: T.Optional(T.Boolean()),
       checkId: id,
+      expectedCheck: T.Optional(
+        T.Object({ version, due: T.Integer({ minimum: 0, maximum: 99999999 }) }, strict),
+      ),
       tendered: T.Integer({ minimum: 1, maximum: 99999999 }),
     },
     strict,
@@ -325,6 +510,9 @@ export const CommandSchema = T.Union([
 export type Command = Static<typeof CommandSchema>
 export type Action = Command['kind'] | 'contact'
 export type Receipt = {
+  sessionId?: DiningSessionId
+  sessionVersion?: number
+  cleared?: { sessionId: DiningSessionId; tableId: TableId; version: number }[]
   pickup?: number
   entityId: string
   change?: number
@@ -334,8 +522,12 @@ export type Receipt = {
   batchNo?: number
   paymentId?: PaymentId
   checkId?: CheckId
+  checkVersion?: number
+  settlements?: PaymentAllocation[]
 }
 export const messages = {
+  PAID_LOCK: '已有实收，请核对已付份额',
+  CHANGE_REVIEW: '请核对大额找零',
   CONTACT_REQUIRED: '电话预约需要完整电话号码',
   CONTACT_INVALID: '请核对完整北美电话号码或重新录入',
   CONTACT_UNAVAILABLE: '联系方式不可用，请核对号码保留期限和门店密钥',
@@ -359,6 +551,14 @@ export const messages = {
   VERSION_CONFLICT: '另一台终端已更新此单，请核对后重试',
   COMMAND_MISMATCH: '命令编号与原请求不符',
   REASON_REQUIRED: '请填写改退原因',
+  SPLIT_INCOMPLETE: '请先分配全部已送菜品并确认分账',
+  SPLIT_LINKED: '请先核对全部关联原单或解除合账',
+  INVALID_SPLIT: '分账无效，请核对未付原账与所选份',
+  GROUP_REQUIRED: '请按完整合桌操作',
+  GROUP_BLOCKED: '请先处理跨桌共享份、账单或付款',
+  LAST_TABLE: '至少保留一张活动桌',
+  LOCATION_REQUIRED: '请指定余客与全部待送菜品的位置',
+  FORBIDDEN: '仅限本桌负责人操作',
   APPROVAL_REQUIRED: '此操作需演示经理批准',
   RESTOCK_APPROVAL_REQUIRED: '返还可售份数需演示经理单独批准',
   RESTOCK_REASON_REQUIRED: '请填写返还原因',
@@ -384,7 +584,33 @@ export type ErrorCode = keyof typeof messages
 export type Shortage = { codes: string[]; required: number; remaining: number }
 export type Failure = { code: ErrorCode; requestId: string; shortage?: Shortage }
 export type Result = { ok: true; result: Receipt } | { ok: false; error: Failure }
+export type DayMetrics = {
+  guests: number
+  unknownGuests: number
+  sessions: number
+  opens: number
+  moves: number
+  merges: number
+  unmerges: number
+  cancelled: number
+  checks: number
+  splits: number
+  joins: number
+  payments: number
+  returns: number
+  returnAmount: number
+  adjustments: number
+  diningSales: number
+  perGuest: number | null
+  emptyVoids: number
+  unsentVoids: number
+  sentVoids: number
+  orderIds: string[]
+  paymentIds: string[]
+  events: { kind: string; at: string; actor: string; terminal: string; detail: string }[]
+}
 export type Report = {
+  metrics?: DayMetrics
   byService?: Record<QuickMode | 'table', number> & { pickup?: number }
   gross?: number
   discount?: number
@@ -406,8 +632,19 @@ export type Day = {
   closed: string | null
   report: Report | null
 }
+export type CheckAllocation = {
+  portionId: PortionId
+  subtotal: number
+  discount: number
+  tax: number
+  total: number
+}
+export type PaymentAllocation = { checkId: CheckId; amount: number }
 export type Payment = {
+  tableId: TableId | null
+  collectedBy: string | null
   id: PaymentId
+  allocations: PaymentAllocation[]
   method: 'cash'
   tendered: number
   change: number
@@ -415,6 +652,11 @@ export type Payment = {
   at: string
 }
 export type PortionView = PriceSnapshot & {
+  paid?: number
+  shared: boolean
+  originTableId: TableId | null
+  enteredBy: string | null
+  creditedTo: string | null
   id: PortionId
   itemId: OrderItemId
   seatNo: number | null
@@ -437,6 +679,9 @@ export type Collection = {
   terminal: string | null
 }
 export type OrderView = {
+  splitPaid?: number
+  originalServer: string | null
+  server: string | null
   collection: Collection | null
   id: OrderId
   dayId: BusinessDayId
@@ -450,10 +695,17 @@ export type OrderView = {
   total: number
   unsentCount: number
   portions: PortionView[]
-  check: { id: CheckId; due: number; status: 'open' | 'paid' | 'cancelled' } | null
+  check: {
+    id: CheckId
+    due: number
+    version: number
+    allocations: CheckAllocation[]
+    status: 'open' | 'paid' | 'cancelled'
+  } | null
   payment: Payment | null
 }
 export type Task = {
+  tableId: TableId | null
   batchNo: number
   seatNo: number | null
   snapshot: PriceSnapshot
@@ -465,6 +717,7 @@ export type Task = {
   status: 'pending'
 }
 export type KitchenTicket = {
+  tableId: TableId | null
   commandId: string
   taskId: TaskId
   kind: 'change' | 'void'
@@ -497,7 +750,94 @@ export type Catalog = {
   pools: { id: string; remaining: number; version: number; mode: string; cycle: number; quota: number }[]
   swaps: { original: string; replacement: string | null; feedback: string; order_id: string }[]
 }
+export type DiningGroup = {
+  id: string
+  sessionIds: DiningSessionId[]
+  tableIds: TableId[]
+  guests: number
+  present: number
+  unknown: number
+  paid: number
+  due: number
+  started: string
+  settledAt: string | null
+  blockers: string[]
+}
+export type DiningView = {
+  groupId: string | null
+  sourceTableId: TableId
+  previousServer: string | null
+  originalServer: string | null
+  orderVersion: number | null
+  sessionId: DiningSessionId
+  tableId: TableId
+  version: number
+  started: string
+  settledAt: string | null
+  guests: number | null
+  present: number | null
+  server: string | null
+  orderId: OrderId | null
+  ticket: string
+  paid: number
+  lastPayment: Payment | null
+}
+export type SplitBill = {
+  pieces?: SharePiece[]
+  id: string
+  number: number
+  name: string
+  portionIds: string[]
+  subtotal: number
+  discount: number
+  tax: number
+  total: number
+  sourceCheckIds: string[]
+}
+export type SettledLine = {
+  orderId: string
+  portionId: string
+  origin: string
+  tableId: string
+  subtotal: number
+  discount: number
+  tax: number
+  total: number
+}
+export type Settlement = {
+  id: string
+  planId: string
+  dayId: string
+  at: string
+  actor: string
+  terminal: string
+  tendered: number
+  paid: number
+  change: number
+  bills: (SplitBill & { lines: SettledLine[] })[]
+}
+export type SplitPlan = {
+  quote?: string
+  pending?: { portionId: string; billIds: string[] }[]
+  rules?: ShareRule[]
+  id: string
+  version: number
+  orderIds: string[]
+  confirmed: boolean
+  bills: SplitBill[]
+  unassigned: string[]
+}
 export type State = {
+  settlements?: Settlement[]
+  changeLimit?: number
+  changeConfigured?: boolean
+  paidNotes?: { portionId: string; note: string; actor: string; at: string }[]
+  splitMode?: 'table' | 'seat'
+  splits?: SplitPlan[]
+  groups?: DiningGroup[]
+  vacancies?: { id: string; tableId: TableId; at: string }[]
+  service?: ServicePolicy
+  dining?: { mode: 'manual' | 'auto'; version: number; sessions: DiningView[] }
   settings?: SettingsVersion[]
   capabilities?: { quickOrders: boolean; pickup?: boolean; contacts?: boolean }
   catalog: Catalog
@@ -515,6 +855,10 @@ export type State = {
   tables: { id: TableId; seats: number }[]
   stock: { code: string; poolId: string; remaining: number }[]
   menu: Offer[]
+  closing?: {
+    revision: number
+    pending?: { commandId: string; paymentId: string; terminal: string; paid: number }[]
+  }
   days: Day[]
   orders: OrderView[]
   tasks: Task[]

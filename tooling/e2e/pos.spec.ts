@@ -1,3 +1,4 @@
+import { confirmTable, enableAutoClear } from './dining.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { test, expect } from '@playwright/test'
 import { mkdirSync, mkdtempSync } from 'node:fs'
@@ -29,6 +30,7 @@ test('A03 · two portions, kitchen, cash, closing and restart', async ({ page },
     expect(overflow).toEqual([])
   }
   try {
+    await enableAutoClear(page, pos.url)
     await page.goto(pos.url)
     await expect(button('开启营业日')).toBeEnabled()
     await expect(button(/暂不可开桌/)).toHaveCount(8)
@@ -44,7 +46,7 @@ test('A03 · two portions, kitchen, cash, closing and restart', async ({ page },
     await expect(button(/A03/)).toContainText('空闲')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await click(/A03/)
-    await click('确认开桌')
+    await confirmTable(page, 2)
     await click(/C12/)
     await expect(button('请选择汤品')).toBeDisabled()
     await click(/蛋花汤/)
@@ -89,7 +91,7 @@ test('A03 · two portions, kitchen, cash, closing and restart', async ({ page },
     await page.locator('summary').first().click()
     await expect(page.getByText(/净收 \$27.40/)).toBeVisible()
     await click('审计')
-    await expect(page.locator('details')).toHaveCount(6)
+    await expect(page.locator('details')).toHaveCount(8)
     await click('营业')
     await click('日结')
     await click('确认日结')
@@ -106,7 +108,7 @@ test('A03 · two portions, kitchen, cash, closing and restart', async ({ page },
     await click('订单')
     await expect(page.locator('summary')).toContainText('已结清')
     await click('审计')
-    await expect(page.locator('details')).toHaveCount(7)
+    await expect(page.locator('details')).toHaveCount(9)
     await click('厨房')
     await expect(page.getByText('待处理', { exact: true })).toHaveCount(2)
     if (info.project.name === '1366') {
@@ -114,7 +116,7 @@ test('A03 · two portions, kitchen, cash, closing and restart', async ({ page },
       await expect(button(/暂不可开桌/)).toHaveCount(8)
       await click('开启营业日')
       await click(/A03/)
-      await click('确认开桌')
+      await confirmTable(page, 2)
       await click('撤销空桌')
       await expect(button(/A03/)).toContainText('空闲')
       await click('订单')
@@ -160,7 +162,7 @@ test.describe('未送菜品', () => {
       await page.goto(pos.url)
       await click('开启营业日')
       await click(/A03/)
-      await click('确认开桌')
+      await confirmTable(page, 2)
       await expect(button('全桌共享')).toHaveAttribute('aria-pressed', 'true')
       await button('1 号座').tap()
       await click(/C12/)
@@ -229,7 +231,7 @@ test.describe('未送菜品', () => {
       if (info.project.name === '1024') {
         await click('堂食')
         await click(/A08/)
-        await click('确认开桌')
+        await confirmTable(page, 8)
         await button('8 号座').tap()
         for (const n of [1, 2]) {
           await button(/T01/).tap()
@@ -279,10 +281,11 @@ test('M2.3 · partial sends, retry batch two and settle one bill', async ({ page
     ).toEqual([])
   }
   try {
+    await enableAutoClear(page, pos.url)
     await page.goto(pos.url)
     await click('开启营业日')
     await click(/A03/)
-    await click('确认开桌')
+    await confirmTable(page, 2)
     await click(/C12/)
     await click(/蛋花汤/)
     await click(/加入订单.*12.95/)
@@ -354,7 +357,7 @@ test('M2.3 · partial sends, retry batch two and settle one bill', async ({ page
       await click('堂食')
       await click('开启营业日')
       await click(/A03/)
-      await click('确认开桌')
+      await confirmTable(page, 2)
       await click(/C12/)
       await click(/蛋花汤/)
       await click(/加入订单.*12.95/)
@@ -414,7 +417,7 @@ test.describe('已送菜品', () => {
       await page.goto(pos.url)
       await click('开启营业日')
       await click(/A03/)
-      await click('确认开桌')
+      await confirmTable(page, 2)
       await click(/C12/)
       await click(/酸辣汤/)
       await click(/加入订单.*12.95/)

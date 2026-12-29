@@ -1,7 +1,20 @@
 import Database from 'better-sqlite3'
 import { expect, it } from 'vitest'
 import { makeM1, oldReceipt, oldReport, oldSend } from './m1-fixture.ts'
-import { useFixture, file, restart, ok, fail, add, base, state, start, close, send } from './harness.ts'
+import {
+  autoClear,
+  useFixture,
+  file,
+  restart,
+  ok,
+  fail,
+  add,
+  base,
+  state,
+  start,
+  close,
+  send,
+} from './harness.ts'
 
 // Compare the original columns byte-for-byte (including JSON), before and after M2 activity.
 function history(path: string) {
@@ -19,7 +32,7 @@ function history(path: string) {
         )
         .all(),
       db.prepare("SELECT * FROM commands WHERE id='send1'").all(),
-      db.prepare("SELECT * FROM checks WHERE order_id='o1'").all(),
+      db.prepare("SELECT id,order_id,due,status FROM checks WHERE order_id='o1'").all(),
       db.prepare("SELECT * FROM payments WHERE check_id='check1'").all(),
     ]
   } finally {
@@ -48,6 +61,7 @@ it(
     await ok({ ...base(), ...draft, kind: 'cancelPortion', version: 2, portionId: 'p2' })
     await ok({ ...base(), ...draft, kind: 'cancelDraft', version: 3 })
     await ok(close('d2'))
+    await autoClear()
     const r = await start()
     const a = (await ok({ ...add(r), seatNo: 1 })).portionId!
     const b = (await ok({ ...add({ ...r, version: 2 }, ['hot', 'fried']), seatNo: 2 })).portionId!
@@ -101,6 +115,7 @@ it(
     expect(await state()).toEqual(final)
     expect(final.days.find((d) => d.id === 'd1')?.report).toEqual(oldReport)
     expect(final.days.find((d) => d.id === r.dayId)?.report).toEqual({
+      metrics: expect.objectContaining({ checks: 1, payments: 1 }),
       orders: 1,
       subtotal: 2990,
       tax: 0,
