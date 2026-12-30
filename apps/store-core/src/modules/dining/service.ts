@@ -1,7 +1,8 @@
 import { sql } from 'kysely'
 import { rotateQuote } from '../billing/index.ts'
 import { locations, requireGroups } from './location.ts'
-import { demoManager, type Command } from '@dinehalo/contracts'
+import { canApprove, checkAssignment } from '../staff/index.ts'
+import { type Command } from '@dinehalo/contracts'
 import type { BusinessDayId, TableId, DiningSessionId, Version } from '@dinehalo/domain-primitives'
 import { requireRule } from '../../platform/errors.ts'
 import type { Tx } from '../../platform/schema.ts'
@@ -176,7 +177,8 @@ export async function handoff(tx: Tx, day: BusinessDayId, c: Request<'handoff'>)
   const policy = await readService(tx)
   requireRule(policy.version === c.policyVersion, 'VERSION_CONFLICT')
   if (policy.handoff === 'receiver') requireRule(c.confirmedBy === c.server, 'APPROVAL_REQUIRED')
-  if (policy.handoff === 'manager') requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+  if (policy.handoff === 'manager')
+    requireRule(c.approvedBy && (await canApprove(tx, c.actor, c.approvedBy)), 'APPROVAL_REQUIRED')
   const unique = new Map<string, Target>()
   for (const t of c.targets) {
     const prev = unique.get(t.sessionId)
@@ -190,6 +192,7 @@ export async function handoff(tx: Tx, day: BusinessDayId, c: Request<'handoff'>)
   const changes = []
   for (const target of unique.values()) {
     const row = await review(tx, day, target)
+    await checkAssignment(tx, c.actor, row.server, c.server)
     if (row.server === c.server) continue
     await advance(tx, row, c.server)
     changes.push({
@@ -238,9 +241,9 @@ export async function checkAssistance(
   requireRule(assistance !== 'owner', 'FORBIDDEN')
   if (assistance === 'approval')
     requireRule(
-      'assistedBy' in c && (c.assistedBy === demoManager || c.assistedBy === server),
+      'assistedBy' in c && (await canApprove(tx, c.actor, c.assistedBy, server)),
       'APPROVAL_REQUIRED',
     )
   if (server && c.kind === 'cancelPortion')
-    requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+    requireRule(c.approvedBy && (await canApprove(tx, c.actor, c.approvedBy)), 'APPROVAL_REQUIRED')
 }

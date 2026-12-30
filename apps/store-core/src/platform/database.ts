@@ -1,3 +1,4 @@
+import * as identity from './migrations/018-identity.ts'
 import * as settlements from './migrations/017-settlements.ts'
 import * as splits from './migrations/016-splits.ts'
 import * as groups from './migrations/015-groups.ts'
@@ -22,7 +23,7 @@ import * as quick from './migrations/007-quick.ts'
 import * as menu from './migrations/006-menu.ts'
 import * as holds from './migrations/005-holds.ts'
 import { seedDemo } from './demo.ts'
-export async function initialize(path: string) {
+export async function initialize(path: string, identityOnly = false) {
   mkdirSync(dirname(path), { recursive: true })
   const sqlite = new Database(path)
   try {
@@ -53,6 +54,7 @@ export async function initialize(path: string) {
             '015_groups': groups,
             '016_splits': splits,
             '017_settlements': settlements,
+            '018_identity': identity,
           }
         },
       },
@@ -63,7 +65,13 @@ export async function initialize(path: string) {
     const { error } = await migrator.migrateToLatest()
     if (error) throw error
     sqlite.exec('COMMIT')
-    await db.transaction().execute(seedDemo)
+    if (!identityOnly) {
+      await db.transaction().execute(async (tx) => {
+        if (await tx.selectFrom('identity_config').select('id').executeTakeFirst())
+          throw Error('Cannot open an identity database in demo mode')
+        await seedDemo(tx)
+      })
+    }
     return db
   } catch (error) {
     if (sqlite.inTransaction) sqlite.exec('ROLLBACK')

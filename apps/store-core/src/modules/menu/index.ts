@@ -1,4 +1,5 @@
-import { demoManager, type Catalog, type Command } from '@dinehalo/contracts'
+import { canApprove } from '../staff/index.ts'
+import { type Catalog, type Command } from '@dinehalo/contracts'
 import { activeSettings } from '../settings/index.ts'
 import {
   effectiveTax,
@@ -60,8 +61,11 @@ export async function current(tx: Tx, at: string, c: Catalog): Promise<Offer[]> 
     (o) => (settings ? { ...o, basis: o.basis + '@' + settings.version } : o),
   )
 }
-export function authorize(c: { approvedBy?: string | undefined; reason?: string | undefined }) {
-  requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+export async function authorize(
+  tx: Tx,
+  c: { actor?: string | undefined; approvedBy?: string | undefined; reason?: string | undefined },
+) {
+  requireRule(c.approvedBy && (await canApprove(tx, c.actor, c.approvedBy)), 'APPROVAL_REQUIRED')
   requireRule(c.reason?.trim(), 'REASON_REQUIRED')
 }
 export async function manage(
@@ -69,7 +73,7 @@ export async function manage(
   c: Extract<Command, { kind: 'saveMenu' | 'activate' | 'adjust' | 'override' }>,
   at: string,
 ) {
-  authorize(c)
+  await authorize(tx, c)
   const cat = await catalog(tx)
   if (c.kind === 'adjust') {
     const pool = cat.pools.find((p) => p.id === c.pool)

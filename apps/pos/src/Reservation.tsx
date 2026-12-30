@@ -79,7 +79,7 @@ export function ReservationForm({
     try {
       const base = { name: name.trim(), source, due }
       if (digits) {
-        const result = await contact({ terminal: api.terminal, action: 'seal', phone: digits })
+        const result = await contact({ terminal: api.terminal, action: 'seal', phone: digits }, api)
         if (!result.token) {
           report(messages[result.error ?? 'CONTACT_UNAVAILABLE'])
           return

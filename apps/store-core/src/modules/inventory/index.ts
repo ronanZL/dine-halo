@@ -1,4 +1,5 @@
-import { demoManager, type Command } from '@dinehalo/contracts'
+import { canApprove } from '../staff/index.ts'
+import { type Command } from '@dinehalo/contracts'
 import type { PortionId } from '@dinehalo/domain-primitives'
 import type { PriceSnapshot } from '@dinehalo/pricing'
 import { Rejected, requireRule } from '../../platform/errors.ts'
@@ -61,10 +62,14 @@ export async function returnStock(
   tx: Tx,
   portionId: PortionId,
   commandId: string,
+  actor: string | undefined,
   request: NonNullable<Extract<Command, { kind: 'cancelPortion' }>['restock']>,
 ) {
   requireRule(request.unprepared, 'NOT_UNPREPARED')
-  requireRule(request.approvedBy === demoManager, 'RESTOCK_APPROVAL_REQUIRED')
+  requireRule(
+    request.approvedBy && (await canApprove(tx, actor, request.approvedBy)),
+    'RESTOCK_APPROVAL_REQUIRED',
+  )
   const reason = request.reason?.trim()
   requireRule(reason, 'RESTOCK_REASON_REQUIRED')
   const debits = await tx

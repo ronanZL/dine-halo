@@ -3,6 +3,7 @@ import type { Command, DiningView, DiningGroup, OrderView } from '@dinehalo/cont
 import type { BusinessDayId } from '@dinehalo/domain-primitives'
 import { requireRule } from '../../platform/errors.ts'
 import { newId, type Tx } from '../../platform/schema.ts'
+import { checkAssignment } from '../staff/index.ts'
 import { advance, review, vacantTable } from './service.ts'
 import { endGroup } from './location.ts'
 
@@ -89,6 +90,7 @@ async function merge(
   )
   const id = newId<string>()
   const server = c.server ?? rows[0]!.server
+  for (const row of rows) await checkAssignment(tx, c.actor, row.server, server)
   await tx.insertInto('dining_groups').values({ id, day_id: day, created: at, ended: null }).execute()
   const members = rows.map((r, position) => ({
     session_id: r.sessionId,
@@ -130,6 +132,7 @@ async function unmerge(
         .execute()
     } else requireRule(!choice?.tableId || choice.tableId === tableId, 'INVALID')
     const server = choice?.server ?? r.previousServer
+    await checkAssignment(tx, c.actor, r.server, server)
     await advance(tx, r, server)
     restored.push({ sessionId: r.sessionId, from: r.tableId, tableId, previous: r.server, server })
   }

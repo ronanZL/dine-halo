@@ -1,3 +1,4 @@
+import { useStation } from './identity/Station.tsx'
 import { t as translate } from './translate.ts'
 import { useState, type ReactNode } from 'react'
 import { demoManager, type ApprovalMode, type Command } from '@dinehalo/contracts'
@@ -36,6 +37,7 @@ export function Approval({
   submit: (value: Authorization) => Promise<void>
   children: ReactNode
 }) {
+  const station = useStation()
   const [reason, setReason] = useState('')
   const [approved, setApproved] = useState(false)
   const [restore, setRestore] = useState(false)
@@ -43,8 +45,8 @@ export function Approval({
   const [stockApproved, setStockApproved] = useState(false)
   const ready =
     reason.trim() &&
-    (!required || approved) &&
-    (!restore || (canRestock && stockApproved && stockReason.trim()))
+    (!required || station || approved) &&
+    (!restore || (canRestock && (station || stockApproved) && stockReason.trim()))
   return (
     <>
       <div className="review mt-3">
@@ -75,7 +77,7 @@ export function Approval({
             }}
           />
         </label>
-        {required && (
+        {required && !station && (
           <label>
             <input
               type="checkbox"
@@ -122,15 +124,17 @@ export function Approval({
                     }}
                   />
                 </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={stockApproved}
-                    disabled={!stockReason.trim()}
-                    onChange={(e) => setStockApproved(e.target.checked)}
-                  />
-                  {translate('演示经理批准返还')}
-                </label>
+                {!station && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={stockApproved}
+                      disabled={!stockReason.trim()}
+                      onChange={(e) => setStockApproved(e.target.checked)}
+                    />
+                    {translate('演示经理批准返还')}
+                  </label>
+                )}
               </>
             )}
           </div>
@@ -146,9 +150,15 @@ export function Approval({
           onClick={() =>
             void submit({
               reason: reason.trim(),
-              ...(required ? { approvedBy: demoManager } : {}),
+              ...(required && !station ? { approvedBy: demoManager } : {}),
               ...(restore
-                ? { restock: { unprepared: true, approvedBy: demoManager, reason: stockReason.trim() } }
+                ? {
+                    restock: {
+                      unprepared: true,
+                      ...(station ? {} : { approvedBy: demoManager as typeof demoManager }),
+                      reason: stockReason.trim(),
+                    },
+                  }
                 : {}),
             })
           }

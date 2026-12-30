@@ -1,5 +1,6 @@
 import { stamp } from './preferences.ts'
 import { t as translate } from './translate.ts'
+import { useDraft } from './identity/Station.tsx'
 import { useEffect, useState } from 'react'
 import { localMinute } from '@dinehalo/domain-primitives'
 import { ReservationForm, displayDue } from './Reservation.tsx'
@@ -186,8 +187,8 @@ export function Quick({
   api: Store
   startBooking: boolean
 }) {
-  const [editing, setEditing] = useState(startBooking)
-  const [booking, setBooking] = useState<Reservation>()
+  const [editing, setEditing] = useDraft('quickEditing', startBooking)
+  const [booking, setBooking] = useDraft<Reservation | undefined>('booking', undefined)
   const leave = () => !booking || window.confirm(translate('离开将放弃未建单的预约资料，是否继续？'))
 
   useEffect(() => {
@@ -204,8 +205,8 @@ export function Quick({
       window.removeEventListener('beforeunload', warn)
     }
   }, [booking])
-  const [mode, choose] = useState<QuickMode>('toGo')
-  const [offer, setOffer] = useState<Offer>()
+  const [mode, choose] = useDraft<QuickMode>('quickMode', 'toGo')
+  const [offer, setOffer] = useDraft<Offer | undefined>('offer', undefined)
   const [query, search] = useState('')
   const go = useNav((s) => s.go)
   const open = state.orders.filter((o) => o.dayId === dayId && o.mode && activeOrder(o))

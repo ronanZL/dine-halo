@@ -5,6 +5,15 @@ import { sql } from './harness.ts'
 export function restoreQualityFixture() {
   sql(`
     BEGIN IMMEDIATE;
+    DROP TABLE identity_audit;
+    DROP TABLE identity_receipts;
+    DROP TABLE identity_pairs;
+    DROP TABLE identity_reserved;
+    DROP TABLE identity_sessions;
+    DROP TABLE identity_devices;
+    DROP TABLE employees;
+    DROP TABLE identity_config;
+    DELETE FROM kysely_migration WHERE name='018_identity';
     DROP TABLE paid_notes;
     DROP TABLE cash_settings;
     DROP TABLE split_quotes;

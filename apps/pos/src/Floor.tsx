@@ -12,6 +12,7 @@ import {
   waitingSessions,
 } from './Groups.tsx'
 import { Armchair, ArrowRight, LockKeyhole, ShoppingBag, UsersRound, Utensils } from 'lucide-react'
+import { staffLabel } from './identity/staff.ts'
 import type { State, DiningView, OrderView } from '@dinehalo/contracts'
 import { t as translate } from './translate.ts'
 import { dateText } from './preferences.ts'
@@ -353,11 +354,13 @@ export function ClearDialog({
 }
 
 function TableInfo({
+  state,
   view,
   order,
   session,
   active,
 }: {
+  state: State
   active: OrderView[]
   view: string
   order: OrderView | undefined
@@ -373,7 +376,7 @@ function TableInfo({
         <small>
           <HoldTime since={session.settledAt} />
           {view === '人数' && <GuestTotals session={session} />}
-          {view === '服务员' && <span> · {session.server ?? translate('未指定')}</span>}
+          {view === '服务员' && <span> · {staffLabel(state, session.server)}</span>}
           {view === '票号' && <span> · {session.ticket}</span>}
         </small>
       </>
@@ -419,7 +422,7 @@ function TableInfo({
             ) : view === '票号' ? (
               session.ticket
             ) : view === '服务员' ? (
-              (session.server ?? translate('未指定'))
+              staffLabel(state, session.server)
             ) : view === '人数' ? (
               <GuestTotals session={session} />
             ) : (
@@ -473,6 +476,8 @@ export function Floor({ api, state, clear }: { api: Store; state: State; clear: 
   const pendingClear = tables.filter((t) => t.status === '待清台').length
   const shown = tables.filter((row) => filter === '全部' || row.status === filter)
   const free = tables.filter((row) => row.status === '空闲').length
+  const server = api.station?.session.role === 'server'
+  const reports = !api.station || api.station.manager
   const quick = live.filter((o) => !o.tableId).length
   const today = new Set(state.orders.filter((o) => o.dayId === day?.id).map((o) => o.id))
   const tasks = new Set(state.tasks.filter((t) => today.has(t.orderId)).map((t) => t.id))
@@ -536,7 +541,7 @@ export function Floor({ api, state, clear }: { api: Store; state: State; clear: 
             </span>
           )}
         </div>
-        {!state.capabilities?.quickOrders && (
+        {!server && !state.capabilities?.quickOrders && (
           <p className="warning mt-3" id="quick-unavailable" role="status">
             {translate(
               '当前门店核心服务不支持快单。请更新并重启门店核心服务，再刷新收银终端。堂食仍可使用。',
@@ -632,7 +637,7 @@ export function Floor({ api, state, clear }: { api: Store; state: State; clear: 
                         : '')
                 }
                 key={t.id}
-                disabled={!!session && !session.settledAt && !current && !joined}
+                disabled={(!day && server) || (!!session && !session.settledAt && !current && !joined)}
                 aria-haspopup={!day || !current || joined ? 'dialog' : undefined}
                 onClick={() => {
                   clear()
@@ -669,7 +674,13 @@ export function Floor({ api, state, clear }: { api: Store; state: State; clear: 
                 ) : joined ? (
                   <GroupInfo group={joined} state={state} view={view} />
                 ) : (
-                  <TableInfo view={view} order={current} session={session} active={active} />
+                  <TableInfo
+                    state={state}
+                    view={view}
+                    order={current}
+                    session={session}
+                    active={active}
+                  />
                 )}
                 {plan && (
                   <small className={plan.confirmed ? '' : 'warning'}>
@@ -702,46 +713,52 @@ export function Floor({ api, state, clear }: { api: Store; state: State; clear: 
             <h2>{translate(day ? dateText(day.date) : '尚未开日')}</h2>
           </div>
           {day ? (
-            <button onClick={() => go('report')}>
-              {translate('查看营业报表')}
-              <ArrowRight size={18} />
-            </button>
+            reports && (
+              <button onClick={() => go('report')}>
+                {translate('查看营业报表')}
+                <ArrowRight size={18} />
+              </button>
+            )
           ) : (
-            <button onClick={openDay}>
+            <button disabled={server} onClick={openDay}>
               {translate('开启营业日')}
               <ArrowRight size={18} />
             </button>
           )}
         </div>
-        <h2>{translate('本日概览')}</h2>
-        <div className="metric">
-          <small>{translate('现金净收 · USD')}</small>
-          <h1>
-            {money(
-              paid.reduce((n, o) => n + o.payment!.paid, 0) +
-                (state.settlements
-                  ?.filter((s) => s.dayId === day?.id)
-                  .reduce((sum, s) => sum + s.paid, 0) ?? 0),
-            )}
-          </h1>
-        </div>
-        <div className="row">
-          <span>{translate('已结订单')}</span>
-          <b>
-            {countText(
-              state.orders.filter((o) => o.dayId === day?.id && o.status === 'paid').length,
-              '单',
-            )}
-          </b>
-        </div>
-        <div className="row">
-          <span>{translate('未结订单预计总额')}</span>
-          <b>{money(live.reduce((n, o) => n + o.total, 0))}</b>
-        </div>
-        <div className="row">
-          <span>{translate('未结订单应收')}</span>
-          <b>{money(live.reduce((n, o) => n + (o.check?.due ?? 0), 0))}</b>
-        </div>
+        {reports && (
+          <>
+            <h2>{translate('本日概览')}</h2>
+            <div className="metric">
+              <small>{translate('现金净收 · USD')}</small>
+              <h1>
+                {money(
+                  paid.reduce((n, o) => n + o.payment!.paid, 0) +
+                    (state.settlements
+                      ?.filter((s) => s.dayId === day?.id)
+                      .reduce((sum, s) => sum + s.paid, 0) ?? 0),
+                )}
+              </h1>
+            </div>
+            <div className="row">
+              <span>{translate('已结订单')}</span>
+              <b>
+                {countText(
+                  state.orders.filter((o) => o.dayId === day?.id && o.status === 'paid').length,
+                  '单',
+                )}
+              </b>
+            </div>
+            <div className="row">
+              <span>{translate('未结订单预计总额')}</span>
+              <b>{money(live.reduce((n, o) => n + o.total, 0))}</b>
+            </div>
+            <div className="row">
+              <span>{translate('未结订单应收')}</span>
+              <b>{money(live.reduce((n, o) => n + (o.check?.due ?? 0), 0))}</b>
+            </div>
+          </>
+        )}
         <button className="row link" onClick={() => go('kitchen')}>
           <span>
             <Utensils size={18} className="inline mr-2" />

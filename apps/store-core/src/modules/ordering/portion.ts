@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { adjustCheck } from '../billing/index.ts'
 import { issueTicket } from '../kitchen/index.ts'
 import { returnStock } from '../inventory/index.ts'
-import { demoManager, type Command, type ApprovalMode } from '@dinehalo/contracts'
+import { canApprove } from '../staff/index.ts'
+import { type Command, type ApprovalMode } from '@dinehalo/contracts'
 import type { OrderId, PortionId, TableId } from '@dinehalo/domain-primitives'
 import { catalog, current } from '../menu/index.ts'
 import { discounted, InvalidChoice, price, type Offer, type PriceSnapshot } from '@dinehalo/pricing'
@@ -134,7 +135,7 @@ export async function changePortion(
     requireRule(reason, 'REASON_REQUIRED')
     const returning = c.kind === 'cancelPortion'
     if (mode === 'strict' || (mode === 'tiered' && (returning || updated.total < saved.total)))
-      requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+      requireRule(c.approvedBy && (await canApprove(tx, c.actor, c.approvedBy)), 'APPROVAL_REQUIRED')
     const replacement = returning ? 0 : updated.total
     const check = paid ? undefined : await adjustCheck(tx, orderId, saved.total, replacement)
     if (check) {
@@ -168,7 +169,7 @@ export async function changePortion(
             c.kitchen.every((v, i) => v !== 'keep' || debits.some((d) => d.position === i + 1)),
             'NO_DEBIT',
           )
-          requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+          requireRule(c.approvedBy && (await canApprove(tx, c.actor, c.approvedBy)), 'APPROVAL_REQUIRED')
           await tx
             .insertInto('swaps')
             .values({
@@ -180,7 +181,9 @@ export async function changePortion(
             .execute()
         }
       } else requireRule(!c.swap, 'WHOLE_SET')
-      portionChange.returned = c.restock ? await returnStock(tx, row.id, c.commandId, c.restock) : 0
+      portionChange.returned = c.restock
+        ? await returnStock(tx, row.id, c.commandId, c.actor, c.restock)
+        : 0
     }
     return { portionId: row.id, ...(check ? { checkId: check.id } : {}), portionChange }
   }

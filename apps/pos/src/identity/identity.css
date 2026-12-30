@@ -1,0 +1,224 @@
+﻿.identity {
+  min-height: 100dvh;
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.identity header {
+  padding-block: 8px;
+}
+.identity button {
+  padding-inline: 14px;
+}
+.identity button:not(.primary, .secondary) {
+  color: var(--green);
+}
+.identity :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  font-size: 17px;
+  font-weight: 400;
+  border: 1px solid #a4bab7;
+  background: #fff;
+  border-radius: 8px;
+}
+.identity input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--green);
+}
+.id-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.id-end {
+  margin-left: auto;
+}
+.id-signin {
+  width: min(94vw, 368px);
+  text-align: center;
+  margin: auto;
+  padding-block: 24px;
+}
+.id-card {
+  width: min(92vw, 510px);
+  background: white;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin: 12px auto;
+  box-shadow: 0 8px 48px #16353309;
+}
+.id-card,
+.id-card fieldset {
+  display: grid;
+  gap: 14px;
+}
+.id-card label {
+  font-weight: 600;
+}
+.id-card label:not(.id-row) {
+  display: grid;
+  gap: 5px;
+}
+.id-card code {
+  padding: 16px 12px;
+  color: var(--green);
+  background: var(--pale);
+  font-size: 20px;
+  border-radius: 10px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.id-distribution {
+  width: min(94vw, 680px);
+}
+.id-pin-list {
+  max-height: 48dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.id-pin-list table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+.id-pin-list :is(th, td) {
+  padding: 12px 14px;
+  vertical-align: middle;
+  text-align: left;
+}
+.id-pin-list thead th {
+  position: sticky;
+  top: 0;
+  background: var(--pale);
+  color: var(--green);
+  font-size: 14px;
+}
+.id-pin-list tr + tr > * {
+  border-top: 1px solid var(--line);
+}
+.id-pin-list small {
+  display: block;
+  color: #526965;
+  font-size: 13px;
+  font-weight: 400;
+}
+.id-pin-list :last-child:is(td, th) {
+  text-align: right;
+  white-space: nowrap;
+}
+.id-pin-list td:last-child {
+  color: var(--green);
+  font:
+    bold 21px ui-monospace,
+    monospace;
+  letter-spacing: 0.1em;
+}
+.id-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.id-pin-rules {
+  color: #385853;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.id-pair-help {
+  display: grid;
+  gap: 6px;
+  line-height: 1.55;
+  padding: 14px 16px;
+  background: var(--pale);
+  border-radius: 10px;
+  font-size: 15px;
+}
+.id-pair-help b {
+  color: var(--green);
+}
+.identity .id-form input[aria-invalid='true'] {
+  border-color: #aa3c12;
+}
+.id-form #pin-error {
+  color: #963306;
+  font-weight: 600;
+}
+.id-banner {
+  padding: 12px 24px;
+  color: #783b0b;
+  background: #fff0cc;
+  text-align: center;
+}
+.id-dashboard {
+  width: min(94vw, 1180px);
+  margin: 12px auto;
+  display: grid;
+  gap: 10px;
+}
+.id-tabs {
+  padding-block: 18px 6px;
+}
+.id-tabs button[aria-pressed='true'] {
+  background: var(--pale);
+}
+.id-dashboard article {
+  background: white;
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.id-dashboard article button:hover {
+  background: var(--wash);
+}
+.identity .pin-keys button {
+  padding-inline: 3px;
+}
+.id-lock-banner {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 140;
+  background: #fff0cc;
+  color: #783b0b;
+  padding: 16px 30px;
+  border-radius: 14px;
+}
+.id-actor {
+  display: block;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--green);
+  padding-inline: 8px;
+}
+
+.modal.id-approval {
+  display: grid;
+  width: min(900px, 94vw);
+  grid-template-columns: 1fr minmax(320px, 42%);
+  gap: 24px;
+  align-items: center;
+}
+.id-approval section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.id-impact {
+  max-height: 32vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 16px;
+  background: var(--wash);
+  border-radius: 12px;
+}
+.id-impact p + p {
+  margin-top: 8px;
+}

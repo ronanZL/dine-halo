@@ -1,3 +1,4 @@
+import { staffLabel, candidatesForService } from './identity/staff.ts'
 import { useState } from 'react'
 import {
   demoStaff,
@@ -118,10 +119,10 @@ export function Assistance({
   return (
     <div className="service flex flex-wrap items-center gap-3">
       <span>
-        {translate('当前负责人')} <b>{order.server ?? translate('未指定')}</b>
+        {translate('当前负责人')} <b>{staffLabel(api.state, order.server)}</b>
       </span>
       {api.actor !== order.server &&
-        (policy.assistance === 'approval' ? (
+        (policy.assistance === 'approval' && !api.station ? (
           <label>
             {translate('协助批准人')}
             <select
@@ -226,7 +227,7 @@ export function Preview({
             <div className="row">
               <b>
                 {s.groupId && s.sourceTableId !== s.tableId && s.sourceTableId + ' → '}
-                {s.tableId} · {s.server ?? translate('未指定')}
+                {s.tableId} · {staffLabel(state, s.server)}
               </b>
               <b>
                 {translate('已收')} {money(s.paid)} · {translate('未收')} {money(due)}
@@ -234,7 +235,8 @@ export function Preview({
             </div>
             <p>
               {translate('在座')} {s.present ?? '—'} / {translate('累计')} {s.guests ?? '—'} ·{' '}
-              {translate('开桌服务员')} {s.originalServer ?? '—'} · {time(s.started, state.store.zone)}
+              {translate('开桌服务员')} {s.originalServer ? staffLabel(state, s.originalServer) : '—'} ·{' '}
+              {time(s.started, state.store.zone)}
             </p>
             <p>
               {translate('待送')} {countText(ready, '份')} · {translate('暂缓')}{' '}
@@ -377,7 +379,7 @@ function Transfer({ api, move, close }: { api: Store; move: boolean; close: () =
     move &&
     (current.some((s) => s.tableId === to) || api.state?.vacancies?.some((v) => v.tableId === to))
   const policyChanged = !move && policy.version !== api.state?.service?.version
-  const need = !move && policy.handoff !== 'direct'
+  const need = !api.station && !move && policy.handoff !== 'direct'
   const disabled =
     api.offline ||
     !!api.uncertain ||
@@ -405,11 +407,13 @@ function Transfer({ api, move, close }: { api: Store; move: boolean; close: () =
           targets: selectedSessions.map(target),
           server,
           policyVersion: policy.version,
-          ...(policy.handoff === 'receiver'
-            ? { confirmedBy: server }
-            : policy.handoff === 'manager'
-              ? { approvedBy: demoManager }
-              : {}),
+          ...(api.station
+            ? {}
+            : policy.handoff === 'receiver'
+              ? { confirmedBy: server }
+              : policy.handoff === 'manager'
+                ? { approvedBy: demoManager }
+                : {}),
         })
     if (result) close()
   }
@@ -454,7 +458,7 @@ function Transfer({ api, move, close }: { api: Store; move: boolean; close: () =
                       confirm(false)
                     }}
                   />
-                  {s.tableId} · {s.server ?? translate('未指定')}
+                  {s.tableId} · {staffLabel(state, s.server)}
                 </label>
               ))}
           </div>
@@ -470,14 +474,15 @@ function Transfer({ api, move, close }: { api: Store; move: boolean; close: () =
             }}
           >
             <option value="">—</option>
-            {(move ? free.map((t) => t.id) : demoStaff).map((v) => (
+            {(move ? free.map((t) => t.id) : candidatesForService(state)).map((v) => (
               <option
                 key={v}
+                value={v}
                 disabled={
                   !move && selectedSessions.length > 0 && selectedSessions.every((s) => s.server === v)
                 }
               >
-                {v}
+                {move ? v : staffLabel(state, v)}
               </option>
             ))}
           </select>
@@ -495,7 +500,8 @@ function Transfer({ api, move, close }: { api: Store; move: boolean; close: () =
               disabled={!to || !selectedSessions.length}
               onChange={(e) => confirm(e.target.checked)}
             />
-            {translate(approvalLabel)} · {policy.handoff === 'receiver' ? to : demoManager}
+            {translate(approvalLabel)} ·{' '}
+            {policy.handoff === 'receiver' ? staffLabel(state, to) : demoManager}
           </label>
         )}
         {(stale.length > 0 || occupied) && (

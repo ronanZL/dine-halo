@@ -1,4 +1,5 @@
-import { demoManager, type SettingsVersion, type Settings, type Command } from '@dinehalo/contracts'
+import { canApprove } from '../staff/index.ts'
+import { type SettingsVersion, type Settings, type Command } from '@dinehalo/contracts'
 import { settingsIssue, type Menu } from '@dinehalo/pricing'
 import { requireRule } from '../../platform/errors.ts'
 import type { Tx } from '../../platform/schema.ts'
@@ -72,7 +73,7 @@ export async function settingsHistory(tx: Tx, archive = false): Promise<Settings
   ]
 }
 export async function configure(tx: Tx, c: Extract<Command, { kind: 'settings' }>, at: string) {
-  requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+  requireRule(c.approvedBy && (await canApprove(tx, c.actor, c.approvedBy)), 'APPROVAL_REQUIRED')
   requireRule(c.reason?.trim(), 'REASON_REQUIRED')
   const old = (await settingsHistory(tx))[0]!
   requireRule(old.version === c.version, 'VERSION_CONFLICT')

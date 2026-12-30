@@ -1,7 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import {
-  demoManager,
   normalizePhone,
   type ContactRequest,
   type ContactResult,
@@ -9,6 +8,7 @@ import {
 } from '@dinehalo/contracts'
 import type { OrderId } from '@dinehalo/domain-primitives'
 import type { DB, Tx } from './schema.ts'
+import { canApprove } from '../modules/staff/index.ts'
 import { requireRule, Rejected } from './errors.ts'
 
 // One Store Core database per worker. No file operations during a business transaction.
@@ -107,11 +107,12 @@ export async function accessContact(
   db: DB,
   c: ContactRequest,
   requestId: string,
+  beforeReveal?: (tx: Tx) => Promise<void>,
 ): Promise<ContactResult> {
   const at = new Date().toISOString()
   const event = {
     at,
-    actor: 'Demo Lin',
+    actor: 'actor' in c ? c.actor : 'Demo Lin',
     terminal: c.terminal,
     kind: 'contact' as const,
     command_id: requestId,
@@ -141,7 +142,10 @@ export async function accessContact(
       })
     }
     return await db.transaction().execute(async (tx) => {
-      requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+      requireRule(
+        c.approvedBy && (await canApprove(tx, 'actor' in c ? c.actor : undefined, c.approvedBy)),
+        'APPROVAL_REQUIRED',
+      )
       const row = await tx
         .selectFrom('contacts as c')
         .innerJoin('orders as o', 'o.id', 'c.order_id')
@@ -151,13 +155,14 @@ export async function accessContact(
         .executeTakeFirst()
       requireRule(row, 'CONTACT_UNAVAILABLE')
       requireRule(row.version === c.version, 'VERSION_CONFLICT')
+      await beforeReveal?.(tx)
       const phone = decrypt(row.cipher, c.orderId)
       await tx
         .insertInto('audit')
         .values({
           ...event,
           day_id: row.day_id,
-          detail: (c.action === 'view' ? '查看号码' : '请求复制号码') + ' · ' + demoManager,
+          detail: (c.action === 'view' ? '查看号码' : '请求复制号码') + ' · ' + c.approvedBy,
           outcome: 'success',
         })
         .execute()

@@ -1,7 +1,9 @@
 import { defineConfig } from '@playwright/test'
+import { availableParallelism } from 'node:os'
+
 export default defineConfig({
   testDir: 'tooling/e2e',
-  workers: 1,
+  workers: Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))),
   timeout: 45000,
   expect: { timeout: 6000 },
   use: { channel: 'msedge', screenshot: 'only-on-failure', trace: 'retain-on-failure' },

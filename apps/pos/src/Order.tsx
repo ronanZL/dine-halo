@@ -4,6 +4,7 @@ import { DishGrid, Options } from './Dishes.tsx'
 import { Discount, useConsent } from './Menu.tsx'
 import { ModeSwitch } from './Quick.tsx'
 import { Approval } from './Approval.tsx'
+import { useDraft } from './identity/Station.tsx'
 import { useState } from 'react'
 import { ArrowLeft, ChefHat, Banknote, Pencil } from 'lucide-react'
 import type { OrderView, State, SplitPlan } from '@dinehalo/contracts'
@@ -172,14 +173,17 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
     pendingCash || !!order.splitPaid || (!!plan && (!plan.confirmed || plan.orderIds.length > 1))
   const [reviewed, review] = useState(false)
 
-  const [replaces, setReplaces] = useState('')
+  const [replaces, setReplaces] = useDraft('replacement', '')
   const [end, setEnd] = useState('')
   const consent = useConsent()
-  const modern = !!state.catalog.history.length
-  const [offer, setOffer] = useState<Offer>()
-  const [seatNo, setSeat] = useState<number | null>(null)
-  const [shared, setShared] = useState(false)
-  const [editing, setEditing] = useState<{ portionId: string; version: number }>()
+  const modern = !!api.station || !!state.catalog.history.length
+  const [offer, setOffer] = useDraft<Offer | undefined>('offer', undefined)
+  const [seatNo, setSeat] = useDraft<number | null>('seat', null)
+  const [shared, setShared] = useDraft('shared', false)
+  const [editing, setEditing] = useDraft<{ portionId: string; version: number } | undefined>(
+    'edit',
+    undefined,
+  )
   const [confirmation, setConfirmation] = useState<{
     kind: 'send' | 'firePortion' | 'cash' | 'cancelDraft' | 'cancelSent'
     ids?: string[]
@@ -200,12 +204,13 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
     setExcluded((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]))
   const batch = order.portions.filter((p) => confirmation?.ids?.includes(p.id))
   const late = batch.filter((p) => p.offer?.lunchOnly && p.offer.lunchOpen === false)
-  const authorization = consent.ok
-    ? {
-        ...consent.auth,
-        scope: JSON.stringify([order.dayId, order.id, order.version, batch.map((l) => l.id)]),
-      }
-    : {}
+  const authorization =
+    consent.ok && (!api.station || late.length)
+      ? {
+          ...consent.auth,
+          scope: JSON.stringify([order.dayId, order.id, order.version, batch.map((l) => l.id)]),
+        }
+      : {}
   const waiting = order.unsentCount > 0
   const hasBill = !!order.check
   const unresolved = order.portions.some((p) => p.shared && p.status !== 'cancelled')
@@ -222,7 +227,7 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
     !!session &&
     api.actor !== order.server &&
     (state.service?.assistance === 'owner' ||
-      (state.service?.assistance === 'approval' && !api.assistedBy(order)))
+      (state.service?.assistance === 'approval' && !api.station && !api.assistedBy(order)))
   const resumed = !!session?.lastPayment
   const disabled = api.busy || api.offline || !!api.uncertain
   const [dollars = '0', fraction = ''] = cash.split('.')
@@ -249,7 +254,7 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
       setReplaces('')
     }
   }
-  async function confirm() {
+  async function confirm(keepOpen = false) {
     if (stale) return
     if (dialog === 'cancelDraft') {
       if (await api.submit({ ...ref, kind: 'cancelDraft' })) {
@@ -263,7 +268,10 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
     } else if (dialog === 'send') {
       if (
         confirmation?.ids &&
-        (await api.submit({ ...ref, kind: 'send', portionIds: confirmation.ids, ...authorization }))
+        (await api.submit(
+          { ...ref, kind: 'send', portionIds: confirmation.ids, ...authorization },
+          keepOpen,
+        ))
       ) {
         setConfirmation(undefined)
         setExcluded([])
@@ -289,9 +297,16 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
     <div className="split">
       <section className="workspace">
         <div className="row">
-          <button className="secondary" onClick={() => go(order.mode ? 'quick' : 'floor')}>
+          <button
+            className="secondary"
+            onClick={() =>
+              api.station?.locks('saveExit')
+                ? api.station.complete('saveExit')
+                : go(order.mode ? 'quick' : 'floor')
+            }
+          >
             <ArrowLeft size={20} />
-            {translate(order.mode ? '快单' : '桌台')}
+            {translate(api.station?.locks('saveExit') ? '保存并退出' : order.mode ? '快单' : '桌台')}
           </button>
           <h1>
             {translate(label)}
@@ -371,19 +386,22 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
       <aside className="order-panel">
         <div className="row flex-wrap">
           <h2>{translate('订单明细')}</h2>
-          {order.tableId && order.check?.status === 'open' && state.splits && (
-            <button
-              className="secondary"
-              disabled={pendingCash}
-              onClick={() => {
-                api.clear()
-                setSplitting(true)
-              }}
-            >
-              {translate('分账')}
-            </button>
-          )}
-          {plan && state.settlements && (
+          {api.station?.session.role !== 'server' &&
+            order.tableId &&
+            order.check?.status === 'open' &&
+            state.splits && (
+              <button
+                className="secondary"
+                disabled={pendingCash}
+                onClick={() => {
+                  api.clear()
+                  setSplitting(true)
+                }}
+              >
+                {translate('分账')}
+              </button>
+            )}
+          {api.station?.session.role !== 'server' && plan && state.settlements && (
             <button
               className="primary px-3"
               disabled={!plan.confirmed || !plan.quote || unresolved}
@@ -582,7 +600,7 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
               {translate('提交厨房')}
             </button>
           )}
-          {hasBill && (
+          {api.station?.session.role !== 'server' && hasBill && (
             <button
               className={waiting ? 'secondary' : 'primary'}
               disabled={stopCash || unresolved || waiting || !count || due <= 0}
@@ -760,7 +778,7 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
               stale ||
               (dialog === 'cash'
                 ? stopCash || unresolved || waiting || tendered < due || (large && !reviewed)
-                : sending && !batch.length)
+                : sending && (!batch.length || (!!api.station && !!late.length && !consent.ok)))
             }
             onClick={() => void confirm()}
           >
@@ -778,6 +796,17 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
                     : '确认收款',
             )}
           </button>
+          {dialog === 'send' &&
+            api.station?.locks('send') &&
+            api.station.session.policy?.allowContinue && (
+              <button
+                className="secondary"
+                disabled={disabled || stale || !batch.length || (!!late.length && !consent.ok)}
+                onClick={() => void confirm(true)}
+              >
+                {translate('送厨并继续')}
+              </button>
+            )}
         </Modal>
       )}
     </div>

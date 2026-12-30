@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
+import { Socket } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import type { State } from '@dinehalo/contracts'
@@ -74,6 +75,7 @@ it('initializes an empty store once and reports healthy after migration', async 
     { name: '015_groups' },
     { name: '016_splits' },
     { name: '017_settlements' },
+    { name: '018_identity' },
   ])
   db.close()
 })
@@ -253,7 +255,8 @@ it('rolls back cash and table release if the success receipt cannot be saved', a
 
 it('invalidates a connected peer only after writes are visible and permits a new batch', async () => {
   await app.ready()
-  const ws = await app.injectWS('/api/events')
+  const socket = Object.defineProperty(new Socket(), 'remoteAddress', { value: '127.0.0.1' })
+  const ws = await app.injectWS('/api/events', { socket })
   try {
     const changed = new Promise((resolve) => ws.once('message', resolve))
     const first = await ok(open())

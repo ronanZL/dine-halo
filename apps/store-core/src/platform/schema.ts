@@ -13,8 +13,39 @@ import type {
   DiningSessionId,
   Version,
 } from '@dinehalo/domain-primitives'
-import type { ServicePolicy, Collection, Action, QuickMode, PortionView } from '@dinehalo/contracts'
+import type {
+  ServicePolicy,
+  Collection,
+  Action,
+  QuickMode,
+  PortionView,
+  EmployeeRole,
+} from '@dinehalo/contracts'
 export interface Schema {
+  identity_config: { id: number; length: 4 | 6; key_check: string; recovery: string }
+  employees: {
+    id: string
+    name: string
+    role: EmployeeRole
+    active: number
+    temporary: number
+    pin: string | null
+  }
+  identity_devices: { id: string; name: string; secret: string; limits: string }
+  identity_sessions: { token: string; device_id: string; employee_id: string; expires: number }
+  identity_reserved: { pin: string; until_ms: number }
+  identity_receipts: { id: string; fingerprint: string; result: string }
+  identity_pairs: { code: string; name: string; expires: number; issuer: string }
+  identity_audit: {
+    seq: Generated<number>
+    at: number
+    action: string
+    actor: string
+    target: string
+    device: string
+    detail: string
+    success: number
+  }
   settlements: {
     id: PaymentId
     day_id: BusinessDayId

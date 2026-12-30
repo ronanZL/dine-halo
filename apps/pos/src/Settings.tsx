@@ -4,6 +4,7 @@ import { SplitSettings } from './Split.tsx'
 import { ChangeSettings } from './Collections.tsx'
 import { useEffect, useState } from 'react'
 import { Building2, CalendarClock, Languages, Percent, History, ArrowRight } from 'lucide-react'
+import { useStation } from './identity/Station.tsx'
 import { useQuery } from '@tanstack/react-query'
 import type { SettingsHistory, Settings, SettingsVersion } from '@dinehalo/contracts'
 import { effectiveTax, settingsIssue, taxCents } from '@dinehalo/pricing'
@@ -21,6 +22,7 @@ const tabs = [
   ['版本历史', History],
 ] as const
 const fields = {
+  approvalMode: '改退菜审批模式',
   zh: '中文店名',
   en: '英文店名',
   address: '街道地址',
@@ -207,7 +209,7 @@ function Hours({ data, update }: Form) {
     </>
   )
 }
-function Preferences() {
+function Preferences({ limited = false }: { limited?: boolean }) {
   const p = usePreferences()
   return (
     <>
@@ -250,23 +252,25 @@ function Preferences() {
             ],
           ],
         ] as const
-      ).map(([k, title, items]) => (
-        <div key={k}>
-          <h3>{translate(title)}</h3>
-          <div className="pref-options">
-            {items.map(([value, label]) => (
-              <button
-                className={p[k] === value ? 'primary' : 'secondary'}
-                aria-pressed={p[k] === value}
-                key={value}
-                onClick={() => changePref({ [k]: value })}
-              >
-                {translate(label)}
-              </button>
-            ))}
+      )
+        .filter(([k]) => !limited || k === 'language')
+        .map(([k, title, items]) => (
+          <div key={k}>
+            <h3>{translate(title)}</h3>
+            <div className="pref-options">
+              {items.map(([value, label]) => (
+                <button
+                  className={p[k] === value ? 'primary' : 'secondary'}
+                  aria-pressed={p[k] === value}
+                  key={value}
+                  onClick={() => changePref({ [k]: value })}
+                >
+                  {translate(label)}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
     </>
   )
 }
@@ -479,6 +483,16 @@ function Taxes({ data, update, api }: Form & { api: Store }) {
 }
 function Diff({ before, after }: { before: Settings; after: Settings }) {
   const format = (k: keyof Settings, d: Settings) => {
+    if (k === 'approvalMode')
+      return translate(
+        d.approvalMode === 'strict'
+          ? '严格'
+          : d.approvalMode === 'tiered'
+            ? '分级'
+            : d.approvalMode === 'relaxed'
+              ? '宽松'
+              : '—',
+      )
     if (k === 'logo') return d.logo ? 'Logo' : '—'
     if (k === 'defaultRate') return d[k] === null ? translate('菜单税率') : d[k] / 1000 + '%'
     if (k === 'special')
@@ -514,12 +528,16 @@ function Diff({ before, after }: { before: Settings; after: Settings }) {
   )
 }
 function Versions({ version, restore }: { version: number; restore: (v: Settings) => void }) {
+  const station = useStation()
   const history = useQuery({
     queryKey: ['settings-history', version],
     retry: false,
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      const response = await fetch('/api/settings/history', { signal, cache: 'no-store' })
+      const response = await (station?.access ?? fetch)('/api/settings/history', {
+        signal,
+        cache: 'no-store',
+      })
       if (!response.ok) throw Error()
       const { rows, logos }: SettingsHistory = await response.json()
       return rows.map((r) => ({
@@ -613,6 +631,12 @@ export function SettingsPanel({ api, close }: { api: Store; close: () => void })
   const [tab, show] = useState(start?.data.rules.some((r) => r.productId === '') ? 3 : 0)
   const consent = useConsent()
   const prefs = usePreferences()
+  if (api.station && !api.station.manager)
+    return (
+      <Modal title={translate('设置')} api={api} close={close}>
+        <Preferences limited />
+      </Modal>
+    )
   if (!data || !rows || !start)
     return (
       <Modal title={translate('设置')} api={api} close={close}>
@@ -650,6 +674,11 @@ export function SettingsPanel({ api, close }: { api: Store; close: () => void })
     >
       <div className="settings">
         <div className="setting-tabs">
+          {api.station && (
+            <button className="secondary" disabled={dirty} onClick={() => api.station?.manage(true)}>
+              {translate('本机设置')}
+            </button>
+          )}
           {tabs.map(([label, Icon], i) => (
             <button className={tab === i ? 'primary' : 'secondary'} key={label} onClick={() => show(i)}>
               <Icon size={17} />
@@ -659,6 +688,21 @@ export function SettingsPanel({ api, close }: { api: Store; close: () => void })
         </div>
         <div className="settings-body" key={tab}>
           {tab === 0 && <Profile data={data} update={update} />}
+          {tab === 1 && api.station && (
+            <label>
+              {translate('改退菜审批模式')}
+              <select
+                value={data.approvalMode ?? state.store.approvalMode}
+                onChange={(e) =>
+                  update({ approvalMode: e.target.value as typeof state.store.approvalMode })
+                }
+              >
+                <option value="relaxed">{translate('宽松')}</option>
+                <option value="tiered">{translate('分级')}</option>
+                <option value="strict">{translate('严格')}</option>
+              </select>
+            </label>
+          )}
           {tab === 1 && <Clearing api={api} />}
           {tab === 1 && <SplitSettings api={api} />}
           {tab === 1 && <ChangeSettings api={api} />}
@@ -707,7 +751,10 @@ export function SettingsPanel({ api, close }: { api: Store; close: () => void })
                 {translate('核对变更 · V')}
                 {start.version} → V{start.version + 1}
               </h2>
-              <Diff before={start.data} after={data} />
+              <Diff
+                before={{ ...start.data, approvalMode: state.store.approvalMode }}
+                after={{ ...data, approvalMode: data.approvalMode ?? state.store.approvalMode }}
+              />
               <p>
                 {translate('税率变更商品')} {impacted.length} · {impacted.join('、')}
               </p>

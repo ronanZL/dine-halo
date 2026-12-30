@@ -1,10 +1,17 @@
 import { Worker } from 'node:worker_threads'
 import type { State, Result, ApprovalMode, ContactResult, SettingsHistory } from '@dinehalo/contracts'
 import type { Job, Reply } from './worker.ts'
-export function connect(path: string, approvalMode: ApprovalMode = 'relaxed') {
+import type { IdentityReply } from '../modules/sessions/index.ts'
+import type { StoreJob, StoreReply } from './store.ts'
+export function connect(
+  path: string,
+  approvalMode: ApprovalMode = 'relaxed',
+  identityOnly = false,
+  store = false,
+) {
   const ext = import.meta.filename.endsWith('.ts') ? 'ts' : 'js'
   const worker = new Worker(new URL('./worker.' + ext, import.meta.url), {
-    workerData: { path, approvalMode },
+    workerData: { path, approvalMode, identityOnly, store },
   })
   let sequence = 0
   let stopped = false
@@ -22,6 +29,8 @@ export function connect(path: string, approvalMode: ApprovalMode = 'relaxed') {
     if (r.error) p?.reject(Error(r.error))
     else p?.resolve(r.value)
   })
+  function call(job: Extract<Job, { kind: 'identity' }>): Promise<IdentityReply>
+  function call(job: StoreJob): Promise<StoreReply>
   function call(job: Extract<Job, { kind: 'contact' }>): Promise<ContactResult>
   function call(job: { kind: 'archive' }): Promise<SettingsHistory>
   function call(job: { kind: 'state' }): Promise<State>

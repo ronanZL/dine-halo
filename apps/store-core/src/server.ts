@@ -1,28 +1,54 @@
-import Fastify from 'fastify'
+import Fastify, { type FastifyRequest } from 'fastify'
+import type { StoreJob } from './platform/store.ts'
 import websocket from '@fastify/websocket'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   ContactSchema,
   type ContactRequest,
   CommandSchema,
   type Command,
   type ApprovalMode,
+  IdentitySchema,
+  type IdentityInput,
 } from '@dinehalo/contracts'
 import { connect } from './platform/client.ts'
+import { pairingSeconds } from './modules/sessions/index.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+// Pin one complete UI build for the life of this host. HTTP input never becomes a file path.
+function terminalFiles(root: string) {
+  const index = readFileSync(join(root, 'index.html'), 'utf8')
+  const assets = new Map<string, Buffer>()
+  for (const [, name] of index.matchAll(/(?:src|href)="\/assets\/([\w-]+\.(?:js|css))"/g)) {
+    if (name) assets.set(name, readFileSync(join(root, 'assets', name)))
+  }
+  if (![...assets.keys()].some((name) => name.endsWith('.js'))) throw Error('Missing terminal build')
+  return { index, assets }
+}
 
 export async function createServer(config: {
   dbPath: string
   logPath?: string
   approvalMode?: ApprovalMode
+  identityOnly?: boolean
+  store?: boolean
+  webRoot?: string | undefined
+  tls?: { authority: string; cert: Buffer; key: Buffer }
 }) {
+  if (config.store && config.identityOnly) throw Error('Conflicting store modes')
+  const web = config.store && config.webRoot ? terminalFiles(config.webRoot) : undefined
+  const tls = config.tls
+  if (tls && !config.store) throw Error('TLS requires store mode')
   const app = Fastify({
+    ...(tls ? { https: { cert: tls.cert, key: tls.key } } : {}),
     genReqId: () => randomUUID(),
     requestIdHeader: false,
     logger: config.logPath ? { file: config.logPath } : false,
     logController: new Fastify.LogController({ disableRequestLogging: true }),
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
   })
-  const db = connect(config.dbPath, config.approvalMode)
+  const db = connect(config.dbPath, config.approvalMode, config.identityOnly, config.store)
   try {
     await db.call({ kind: 'health' })
   } catch (error) {
@@ -33,16 +59,211 @@ export async function createServer(config: {
   app.addHook('onClose', () => db.close())
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-request-id', req.id)
+    // Demo identities are valid only on the local development listener.
+    const peer = req.raw.socket?.remoteAddress
+    if (config.identityOnly || config.store) {
+      reply.header('cache-control', 'no-store')
+      const host = req.headers.host
+      if (
+        !host ||
+        (tls ? host !== tls.authority : !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) ||
+        (req.headers.origin && req.headers.origin !== (tls ? 'https://' : 'http://') + host) ||
+        (config.identityOnly && req.url !== '/api/identity' && req.url !== '/api/health')
+      )
+        return reply.code(403).send({ ok: false, error: 'FORBIDDEN' })
+    }
+    if (!tls && peer !== '127.0.0.1' && peer !== '::1' && peer !== '::ffff:127.0.0.1') {
+      return reply.code(403).send({ ok: false, error: { code: 'FORBIDDEN', requestId: req.id } })
+    }
   })
   app.setErrorHandler((err, req, reply) => {
     reply.header('cache-control', 'no-store')
     const invalid = err instanceof Error && 'statusCode' in err && Number(err.statusCode) < 500
     req.log.error({ invalid }, 'Request rejected')
+    if (config.identityOnly || req.url === '/api/identity')
+      return reply
+        .code(invalid ? 400 : 503)
+        .send({ ok: false, error: invalid ? 'INVALID' : 'UNAVAILABLE' })
     return reply
       .status(invalid ? 400 : 503)
       .send({ ok: false, error: { code: invalid ? 'INVALID' : 'UNAVAILABLE', requestId: req.id } })
   })
+  if (web) {
+    app.get('/', async (req, reply) => {
+      if (req.url !== '/?store=1') return reply.redirect('/?store=1')
+      return reply
+        .header(
+          'content-security-policy',
+          "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        )
+        .type('text/html; charset=utf-8')
+        .send(web.index)
+    })
+    app.get<{ Params: { name: string } }>('/assets/:name', async (req, reply) => {
+      const name = req.params.name
+      const content = web.assets.get(name)
+      if (!content) return reply.code(404).send()
+      return reply
+        .header('x-content-type-options', 'nosniff')
+        .type(name.endsWith('.js') ? 'text/javascript' : 'text/css')
+        .send(content)
+    })
+  }
   app.get('/api/health', async () => ({ ok: await db.call({ kind: 'health' }) }))
+  if (config.identityOnly || config.store) {
+    // Browser cookies ignore TCP ports. Isolate stores sharing the loopback host.
+    const cookieName = 'dh_' + createHash('sha256').update(config.dbPath).digest('hex').slice(0, 16)
+    const credentials = (req: FastifyRequest) => ({
+      device:
+        req.headers.cookie
+          ?.split(';')
+          .map((pair) => pair.trim())
+          .find((pair) => pair.startsWith(cookieName + '='))
+          ?.slice(cookieName.length + 1) ?? '',
+      token: req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] ?? '',
+    })
+    type Login = { employeeId: string; device: string }
+    const subscribers = new Set<(notify: boolean, login?: Login) => Promise<void>>()
+    const refresh = async (notify: boolean, login?: Login) =>
+      Promise.all([...subscribers].map((check) => check(notify, login)))
+    app.post<{ Body: IdentityInput }>(
+      '/api/identity',
+      {
+        preValidation: async (req, reply) => {
+          if (
+            tls &&
+            ['setup', 'recover'].includes(req.body?.action) &&
+            (!req.raw.socket.localAddress ||
+              req.raw.socket.remoteAddress !== req.raw.socket.localAddress)
+          )
+            return reply.code(403).send({ ok: false, error: 'FORBIDDEN' })
+          if (req.body?.v !== 1) return reply.code(409).send({ ok: false, error: 'UPGRADE_REQUIRED' })
+        },
+        schema: { body: IdentitySchema },
+      },
+      async (req, reply) => {
+        const { device, token } = credentials(req)
+        const commandId = req.headers['x-command-id'] ?? req.id
+        if (typeof commandId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(commandId))
+          return reply.code(400).send({ ok: false, error: 'INVALID' })
+        const { result, secret } = await db.call({
+          kind: 'identity',
+          input: req.body,
+          device,
+          token,
+          commandId,
+        })
+        if (secret)
+          reply.header(
+            'set-cookie',
+            cookieName +
+              '=' +
+              secret +
+              (config.store ? '; Path=/api' : '; Path=/api/identity') +
+              '; HttpOnly; SameSite=Strict; Max-Age=' +
+              pairingSeconds +
+              (tls ? '; Secure' : ''),
+          )
+        if (!result.ok)
+          reply.code(
+            result.error === 'BLOCKED'
+              ? 429
+              : result.error === 'UNAUTHENTICATED'
+                ? 401
+                : result.error === 'FORBIDDEN' || result.error === 'UNPAIRED'
+                  ? 403
+                  : 409,
+          )
+        if (result.ok && !['touch', 'status'].includes(req.body.action)) {
+          const login =
+            req.body.action === 'login' && result.session
+              ? { employeeId: result.session.employeeId, device }
+              : undefined
+          await refresh(false, login)
+        }
+        return result
+      },
+    )
+    if (config.identityOnly) return app
+    const endpoint = (url: string, route: StoreJob['route'], method: 'GET' | 'POST') => {
+      app.route({
+        url,
+        method,
+        handler: async (req, reply) => {
+          if (req.headers['x-store-version'] !== '1')
+            return reply
+              .code(409)
+              .send({ ok: false, error: { code: 'UPGRADE_REQUIRED', requestId: req.id } })
+          const { status, body } = await db.call({
+            kind: 'store',
+            route,
+            ...credentials(req),
+            approval:
+              typeof req.headers['x-approval-id'] === 'string' ? req.headers['x-approval-id'] : '',
+            input: req.body,
+            requestId: req.id,
+          })
+          if (route === 'command' && status === 200) await refresh(true)
+          return reply.code(status).send(body)
+        },
+      })
+    }
+    endpoint('/api/state', 'state', 'GET')
+    endpoint('/api/settings/history', 'archive', 'GET')
+    endpoint('/api/commands', 'command', 'POST')
+    endpoint('/api/receipt', 'receipt', 'POST')
+    endpoint('/api/approval', 'approval', 'POST')
+    endpoint('/api/audit', 'audit', 'POST')
+    endpoint('/api/contact', 'contact', 'POST')
+    app.get('/api/events', { websocket: true }, (socket, req) => {
+      if (req.url !== '/api/events?v=1') return socket.close(1008)
+      const { device } = credentials(req)
+      const timer = setTimeout(() => socket.close(1008), 5000)
+      let token = ''
+      let employeeId: string | undefined
+      async function check(notify: boolean, login?: Login) {
+        try {
+          const result = await db.call({
+            kind: 'store',
+            route: 'events',
+            token,
+            device,
+            requestId: req.id,
+          })
+          if (socket.readyState !== 1) return
+          if (result.status !== 200) {
+            if (employeeId && result.status === 401) {
+              const moved = login && login.employeeId === employeeId && login.device !== device
+              socket.send(moved ? 'session-replaced' : 'session-revoked')
+            }
+            return socket.close(1008)
+          }
+          if (typeof result.body !== 'string') return socket.close(1011)
+          employeeId = result.body
+          if (notify) socket.send('refresh')
+        } catch {
+          socket.close(1011)
+        }
+      }
+      socket.once('message', (data, binary) => {
+        clearTimeout(timer)
+        token = data.toString()
+        if (binary || !/^[A-Za-z0-9_-]{43}$/.test(token)) return socket.close(1008)
+        subscribers.add(check)
+        void check(true)
+      })
+      socket.once('close', () => {
+        clearTimeout(timer)
+        subscribers.delete(check)
+      })
+    })
+    const monitor = setInterval(() => void refresh(false), 2000)
+    monitor.unref()
+    app.addHook('onClose', async () => {
+      clearInterval(monitor)
+    })
+    return app
+  }
   app.get('/api/settings/history', async (_, reply) => {
     reply.header('cache-control', 'no-store')
     return db.call({ kind: 'archive' })

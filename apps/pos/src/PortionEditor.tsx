@@ -1,6 +1,7 @@
 import { t as translate } from './translate.ts'
 import { dishName, primaryName, secondaryName } from './preferences.ts'
 import { Approval, modeLabels, type Authorization } from './Approval.tsx'
+import { useDraft } from './identity/Station.tsx'
 import { useState } from 'react'
 import { Check, Trash2 } from 'lucide-react'
 import type { OrderView, PortionView } from '@dinehalo/contracts'
@@ -114,8 +115,8 @@ export function PortionEditor({
 }) {
   const index = order.portions.findIndex((p) => p.id === portionId)
   const line: PortionView = order.portions[index]!
-  const [seatNo, setSeat] = useState(line.seatNo)
-  const [selected, select] = useState<Selection>(() =>
+  const [seatNo, setSeat] = useDraft('editSeat', line.seatNo)
+  const [selected, select] = useDraft<Selection>('edits', () =>
     Object.fromEntries(line.choices.map((o) => [o.group, o.id])),
   )
   const [removing, setRemoving] = useState(false)
@@ -167,6 +168,16 @@ export function PortionEditor({
             seatNo,
             ...(changed ? { choices, ...(updated.paths ? { paths: updated.paths } : {}) } : {}),
           },
+      false,
+      {
+        manager:
+          (removing && (swap || assisting)) ||
+          (sent &&
+            (changed || removing) &&
+            (mode === 'strict' || (mode === 'tiered' && (removing || delta < 0)))),
+        amount:
+          (sent ? (order.check?.due ?? order.total) : order.total) + (removing ? -line.total : delta),
+      },
     )
     if (receipt) close()
   }
@@ -308,7 +319,7 @@ export function PortionEditor({
             {translate(order.mode ? orderLabel(order) : seatLabel(line.seatNo))} · {dishName(line)}{' '}
             {line.choices.map(primaryName).join(' / ')} · {money(line.total)}
           </p>
-          {assisting && (
+          {assisting && !api.station && (
             <label>
               <input
                 type="checkbox"
@@ -330,8 +341,8 @@ export function PortionEditor({
             </button>
             <button
               className="danger"
-              disabled={disabled || stale || (assisting && !approved)}
-              onClick={() => void save(assisting ? { approvedBy: 'Demo Chen' } : {})}
+              disabled={disabled || stale || (assisting && !api.station && !approved)}
+              onClick={() => void save(assisting && !api.station ? { approvedBy: 'Demo Chen' } : {})}
             >
               {translate('确认撤销此份')}
             </button>

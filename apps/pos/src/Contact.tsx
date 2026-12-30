@@ -12,12 +12,36 @@ import {
 import type { Store } from './api.ts'
 import { Modal, orderLabel } from './ui.tsx'
 
-export async function contact(input: ContactRequest): Promise<ContactResult> {
+export async function contact(input: ContactRequest, api: Store): Promise<ContactResult> {
   try {
-    const res = await fetch('/api/contact', {
+    const body = JSON.stringify(input, (k, v) =>
+      api.station && ['terminal', 'approvedBy', 'actor'].includes(k) ? undefined : v,
+    )
+    let approvalId: string | undefined
+    if (api.station && 'orderId' in input) {
+      const order = api.state?.orders.find((o) => o.id === input.orderId)
+      if (!order) return { error: 'CONTACT_UNAVAILABLE' }
+      approvalId = await api.approvalFlow.request({
+        route: 'contact',
+        body,
+        scopes: ['manager'],
+        title: translate(input.action === 'view' ? '查看完整号码' : '复制号码'),
+        lines: [
+          orderLabel(order) + ' · ' + order.id,
+          '(***) ***-' + order.collection?.tail,
+          translate('仅用于核对本单或通知取餐。查看和复制都会记录在审计中。'),
+        ],
+        fresh: (state) => state.orders.some((o) => o.id === order.id && o.version === order.version),
+      })
+      if (!approvalId) return {}
+    }
+    const res = await api.access('/api/contact', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
+      headers: {
+        'Content-Type': 'application/json',
+        ...(approvalId ? { 'X-Approval-Id': approvalId } : {}),
+      },
+      body,
       cache: 'no-store',
       signal: AbortSignal.timeout(5000),
     })
@@ -39,7 +63,7 @@ export function usePhoneSearch(q: string, api: Store) {
     }
     let stopped = false
     const timer = setTimeout(async () => {
-      const { ids } = await contact({ action: 'search', phone, terminal })
+      const { ids } = await contact({ action: 'search', phone, terminal }, api)
       if (!stopped) set({ phone, ids })
     }, 300)
     return () => {
@@ -99,23 +123,31 @@ function ContactDialog({ api, order, close }: { api: Store; order: OrderView; cl
       tell('号码已隐藏')
     }
     const timer = setTimeout(hide, 30000)
+    // The selection may start outside the dialog (Ctrl+A). Only the explicit
+    // copy action below can request clipboard access for a displayed number.
+    const blockCopy = (event: Event) => event.preventDefault()
+    if (api.station) document.addEventListener('copy', blockCopy, true)
     document.addEventListener('visibilitychange', hide)
     return () => {
       clearTimeout(timer)
+      document.removeEventListener('copy', blockCopy, true)
       document.removeEventListener('visibilitychange', hide)
     }
-  }, [phone])
+  }, [phone, api.station])
   async function request(action: 'view' | 'copy') {
-    if (busy || !approved || api.offline) return
+    if (busy || (!api.station && !approved) || api.offline) return
     setBusy(true)
     tell('')
-    const result = await contact({
-      action,
-      orderId: order.id,
-      version: order.version,
-      approvedBy: demoManager,
-      terminal: api.terminal,
-    })
+    const result = await contact(
+      {
+        action,
+        orderId: order.id,
+        version: order.version,
+        ...(api.station ? {} : { approvedBy: demoManager as typeof demoManager }),
+        terminal: api.terminal,
+      },
+      api,
+    )
     if (!alive.current) return
     setBusy(false)
     if (document.hidden) {
@@ -123,6 +155,7 @@ function ContactDialog({ api, order, close }: { api: Store; order: OrderView; cl
       reveal('')
       return
     }
+    if (api.station && !result.phone && !result.error) return
     if (!result.phone || result.error) {
       tell(messages[result.error ?? 'CONTACT_UNAVAILABLE'])
       reveal('')
@@ -134,7 +167,7 @@ function ContactDialog({ api, order, close }: { api: Store; order: OrderView; cl
         await navigator.clipboard.writeText(result.phone)
         tell('已复制，请妥善管理剪贴板')
       } catch {
-        tell('复制失败，请手动选择号码复制')
+        tell(api.station ? '复制失败，请重新申请复制' : '复制失败，请手动选择号码复制')
       }
     void api.refresh()
   }
@@ -148,19 +181,31 @@ function ContactDialog({ api, order, close }: { api: Store; order: OrderView; cl
         <p>{translate('仅用于核对本单或通知取餐。查看和复制都会记录在审计中。')}</p>
         {phone ? (
           <>
-            <strong className="text-3xl select-text">{phone}</strong>
+            <strong
+              className={api.station ? 'text-3xl select-none' : 'text-3xl select-text'}
+              onContextMenu={(e) => {
+                if (api.station) e.preventDefault()
+              }}
+              onDragStart={(e) => {
+                if (api.station) e.preventDefault()
+              }}
+            >
+              {phone}
+            </strong>
             <small>{translate('30 秒后或切换标签页时隐藏')}</small>
           </>
         ) : (
-          <label className="contact-consent">
-            <input
-              type="checkbox"
-              checked={approved}
-              disabled={busy}
-              onChange={(e) => approve(e.target.checked)}
-            />
-            {translate('演示经理批准')}
-          </label>
+          !api.station && (
+            <label className="contact-consent">
+              <input
+                type="checkbox"
+                checked={approved}
+                disabled={busy}
+                onChange={(e) => approve(e.target.checked)}
+              />
+              {translate('演示经理批准')}
+            </label>
+          )
         )}
         {notice && <p role="status">{translate(notice)}</p>}
         <div className="row">
@@ -169,7 +214,7 @@ function ContactDialog({ api, order, close }: { api: Store; order: OrderView; cl
           </button>
           <button
             className="primary"
-            disabled={busy || !approved || !!api.uncertain}
+            disabled={busy || (!api.station && !approved) || !!api.uncertain}
             onClick={() => void request(phone ? 'copy' : 'view')}
           >
             {phone ? (

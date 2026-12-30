@@ -1,11 +1,6 @@
+import { staffLabel, candidatesForService } from './identity/staff.ts'
 import { useState } from 'react'
-import {
-  demoStaff,
-  type Staff,
-  type State,
-  type DiningGroup,
-  type DiningView,
-} from '@dinehalo/contracts'
+import { type Staff, type State, type DiningGroup, type DiningView } from '@dinehalo/contracts'
 import { t as translate } from './translate.ts'
 import { preferences } from './preferences.ts'
 import { HoldTime, Modal, money, time, useNav } from './ui.tsx'
@@ -41,6 +36,7 @@ function selectField(
   options: readonly string[],
   value: string,
   select: (id: string) => void,
+  staff?: State,
 ) {
   return (
     <label>
@@ -48,7 +44,9 @@ function selectField(
       <select aria-label={translate(label)} value={value} onChange={(e) => select(e.target.value)}>
         <option value="">—</option>
         {options.map((o) => (
-          <option key={o}>{o}</option>
+          <option key={o} value={o}>
+            {staff ? staffLabel(staff, o) : o}
+          </option>
         ))}
       </select>
     </label>
@@ -116,7 +114,7 @@ export function Merge({ api, close }: { api: Store; close: () => void }) {
               {translate('再加一桌')}
             </button>
           )}
-          {selectField('统一负责人', demoStaff, server, assign)}
+          {selectField('统一负责人', candidatesForService(state), server, assign, state)}
         </div>
         <p>{translate('各原单和账单独立保留')}</p>
         <Preview state={state} rows={rows.map((s) => summarize(state, s))} detailed />
@@ -166,7 +164,7 @@ export function GroupInfo({ group, state, view }: { group: DiningGroup; state: S
       )}
       {view === '时长' && <HoldTime since={group.started} />}
       {view === '票号' && <span>{rows.map((r) => r.s.ticket).join(' / ')}</span>}
-      {view === '服务员' && <span>{rows[0]?.s.server ?? translate('未指定')}</span>}
+      {view === '服务员' && <span>{staffLabel(state, rows[0]?.s.server)}</span>}
       <small>
         {translate('在座')} {group.present} · {translate('累计')} {group.guests}{' '}
         {group.unknown > 0 && translate('人数待补')}
@@ -287,7 +285,7 @@ export function GroupDialog({
                   {translate(s.orderId ? '进入' : '续点')} {s.sourceTableId} {translate('原单')}
                 </button>
                 <span>
-                  {translate('当前位置')} {s.tableId} · {s.server}
+                  {translate('当前位置')} {s.tableId} · {staffLabel(state, s.server)}
                 </span>
                 <b>{money(summarize(state, s).due)}</b>
               </div>
@@ -329,9 +327,10 @@ export function GroupDialog({
               <div key={s.sessionId} className="flex flex-wrap gap-3">
                 {selectField(
                   s.sourceTableId + ' 负责人',
-                  demoStaff,
+                  candidatesForService(state),
                   servers[s.sessionId] ?? s.previousServer ?? '',
                   (v) => assign({ ...servers, [s.sessionId]: v }),
+                  state,
                 )}
                 {displaced.includes(s) &&
                   selectField(

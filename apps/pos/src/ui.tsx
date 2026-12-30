@@ -126,6 +126,22 @@ export function Feedback({ api }: { api: Store }) {
         </button>
       </div>
     )
+  const target = uncertain ?? api.pendingCash
+  if (api.station && target) {
+    const missing = api.absent === target.commandId
+    return (
+      <div role="alert" className="flex flex-wrap gap-2 items-center break-all">
+        <strong>
+          {translate(labels[target.kind])} · {translate(missing ? '未提交' : '结果待查 · 请勿重复操作')}
+        </strong>
+        <small>{target.commandId}</small>
+        {error && <span>{translate(error)}</span>}
+        <button disabled={busy} onClick={() => void submit()}>
+          {translate(missing ? '用原命令重试' : '核对原结果')}
+        </button>
+      </div>
+    )
+  }
   if (uncertain || api.pendingCash)
     return (
       <div role="alert">
@@ -134,6 +150,15 @@ export function Feedback({ api }: { api: Store }) {
         <button disabled={busy} onClick={() => void submit()}>
           {translate('用原命令重试')}
         </button>
+      </div>
+    )
+  if (!error && api.handoffIds.length)
+    return (
+      <div role="alert" className="flex flex-wrap gap-2 items-center break-all">
+        <strong>{translate('请交由有权限的员工核实')}</strong>
+        <small>
+          {translate('命令号')} · {api.handoffIds.join(' / ')}
+        </small>
       </div>
     )
   return error ? (
@@ -166,6 +191,17 @@ export function Modal({
         <Dialog.Content className="modal" aria-describedby={undefined}>
           <div className="row">
             <Dialog.Title>{title}</Dialog.Title>
+            {api.station && (
+              <>
+                <button
+                  disabled={api.offline || api.busy || !!api.uncertain}
+                  onClick={() => api.station?.manage()}
+                >
+                  {translate('员工与设备')}
+                </button>
+                <button onClick={api.station.lock}>{translate('锁屏')}</button>
+              </>
+            )}
             <Dialog.Close disabled={api.busy} aria-label={translate('关闭')}>
               <X />
             </Dialog.Close>

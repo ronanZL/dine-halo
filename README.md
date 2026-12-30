@@ -1,5 +1,7 @@
 # DineHalo · 北美中餐 POS
 
+**M5 身份与门店营业 · 本机试用**　[启动、首次创建店主与换机验证](docs/development/m5-accounts.md) · [总体规格](docs/specs/m5.md) · [验收](docs/specs/m5-acceptance.md) · [实施进度](docs/development/m5-plan.md) · [签收记录](docs/development/m5-release.md)。该入口支持配对、岗位授权、逐笔批准、收现和回执核实。下方默认交易演示仍用 M4 身份。
+
 面向北美中餐馆的本地优先收银系统。[M1](docs/specs/m1.md) 已在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。[M2](docs/specs/m2.md) 已通过[原 16 个场景](docs/specs/m2.md#m26-本机验收记录)及 [M2.7 新增的 5 项验收](docs/specs/m2.md#m27-按份暂缓恢复与立即叫起)，支持按份编辑、暂缓与叫起、分批送厨、已送改退、演示审批、共享库存和整单现金结账。详见[开发计划](docs/development/m2-plan.md)和[复跑步骤](docs/development/local.md#复跑-m27)。入口见[项目状态](docs/project-status.md)、[研发里程碑与首店验收](docs/roadmap.md)、[开发指南](docs/development/local.md)。
 
 **M3 门店菜单与定价 · 本机演示**　[需求规格](docs/specs/m3.md) · [26 个验收场景](docs/specs/m3-acceptance.md) · [开发计划](docs/development/m3-plan.md) · [Chowbus 菜单专题研究](docs/product/chowbus-menu.md)
@@ -36,7 +38,7 @@ pnpm dev
 
 **M3.8 质量收尾 · 本机演示**　[手动核验](docs/development/m3-8-review.md) · [规格](docs/specs/m3-8.md) · [验收](docs/specs/m3-8-acceptance.md) · [分步实施计划](docs/development/m3-8-plan.md)
 
-当前开发版将已有 M1 至 M4.5 库按顺序自动迁移至 `017_settlements`。升级后须另行保管[联系方式密钥](docs/development/local.md#预约联系方式)。原有未送份默认未暂缓。首次升级前停服并保留一致备份，旧版不支持直接使用升级后的库。迁移与恢复见[开发指南](docs/development/local.md#迁移与恢复)。
+当前开发版将已有 M1 至 M4.7 库按顺序自动迁移至 `018_identity`。升级后须另行保管[联系方式密钥](docs/development/local.md#预约联系方式)。原有未送份默认未暂缓。首次升级前停服并保留一致备份，旧版不支持直接使用升级后的库。迁移与恢复见[开发指南](docs/development/local.md#迁移与恢复)。
 
 **M4.5 共享分摊与均分 · 本机开发版**　[试用步骤](docs/development/m4-shares.md) · 在「分账 → 均分与分摊」选择整桌、指定账单、选中菜品、剩余未付或跨桌共同账单。可以按人、按账、按比例或指定金额分配。预览时可调整尾差，应用后须保存或确认。确认后可以按账收款。
 
@@ -104,7 +106,7 @@ pnpm test:e2e
 pnpm check
 ```
 
-`check` 包含类型、ESLint、依赖边界、Prettier、Vitest、正式构建和 Playwright。单项检查与故障处理见[本地开发](docs/development/local.md)。
+以上命令独立使用。按[分级验证](docs/development/ai-workflow.md#分级验证)选择集成检查 `pnpm check:integration` 或全量 `pnpm check`。后者包含类型、ESLint、依赖边界、Prettier、Node 检查、Vitest、正式构建、四档 Playwright 和恢复演练。单项检查与故障处理见[本地开发](docs/development/local.md)。
 
 | 位置 | 职责 |
 | --- | --- |

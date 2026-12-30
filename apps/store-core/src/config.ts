@@ -1,13 +1,40 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { isIPv4 } from 'node:net'
+import { X509Certificate } from 'node:crypto'
+
+export function storeNetwork(mode: string, host: string | undefined, port: number, dir: string) {
+  if (host === undefined) return { host: '127.0.0.1' }
+  if (
+    mode !== 'store' ||
+    !isIPv4(host) ||
+    !/^(127\.0\.0\.1$|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)
+  )
+    throw Error('Invalid Store Host address')
+  const cert = readFileSync(join(dir, 'server.crt'))
+  const key = readFileSync(join(dir, 'server.key'))
+  const leaf = new X509Certificate(cert)
+  if (
+    !leaf.checkIP(host) ||
+    Date.now() < leaf.validFromDate.getTime() ||
+    Date.now() >= leaf.validToDate.getTime()
+  )
+    throw Error('Invalid Store Host certificate')
+  return { host, tls: { authority: host + (port === 443 ? '' : ':' + port), cert, key } }
+}
 export function config() {
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   const env = join(root, '.env')
   if (existsSync(env)) process.loadEnvFile(env)
   const port = Number(process.env.STORE_PORT ?? 4310)
   const mode = process.env.DINEHALO_ENV ?? 'dev'
-  if (!Number.isInteger(port) || port < 1 || port > 65535 || !['demo', 'dev'].includes(mode))
+  if (
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535 ||
+    !['demo', 'dev', 'identity', 'store'].includes(mode)
+  )
     throw Error('Invalid Store Core configuration')
   const approvalMode = process.env.DINEHALO_APPROVAL_MODE ?? 'relaxed'
   if (approvalMode !== 'relaxed' && approvalMode !== 'tiered' && approvalMode !== 'strict')
@@ -17,6 +44,10 @@ export function config() {
   const name = mode === 'demo' && existsSync(pointer) ? readFileSync(pointer, 'utf8').trim() : 'store'
   if (!/^[a-z0-9-]+$/.test(name)) throw Error('Invalid demo database name')
   return {
+    ...storeNetwork(mode, process.env.DINEHALO_TLS_HOST, port, dir),
+    identityOnly: mode === 'identity',
+    store: mode === 'store',
+    webRoot: mode === 'store' ? join(root, 'apps/pos/dist') : undefined,
     approvalMode,
     port,
     dbPath: join(dir, name + '.sqlite'),

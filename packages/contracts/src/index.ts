@@ -1,4 +1,7 @@
 import { Type as T, type Static } from 'typebox'
+import { Value } from 'typebox/value'
+export * from './identity.ts'
+export * from './command-roles.ts'
 import type {
   BusinessDate,
   BusinessDayId,
@@ -16,35 +19,18 @@ import type {
 import type { Offer, PriceSnapshot, Menu, Override, SharePiece, ShareRule } from '@dinehalo/pricing'
 const id = T.String({ pattern: '^[a-zA-Z0-9_-]{1,64}$' })
 export const demoStaff = ['Demo Lin', 'Demo Chen', 'Demo Wu', 'Demo Front'] as const
-export type Staff = (typeof demoStaff)[number]
-const staff = T.Union([
+export type Staff = string
+const demoNames = T.Union([
   T.Literal(demoStaff[0]),
   T.Literal(demoStaff[1]),
   T.Literal(demoStaff[2]),
   T.Literal(demoStaff[3]),
 ])
-const base = {
-  actor: T.Optional(staff),
-  commandId: id,
-  terminal: T.String({ pattern: '^POS-[A-Za-z0-9-]{1,36}$' }),
-}
-const day = { ...base, dayId: id }
-const order = {
-  ...day,
-  assistedBy: T.Optional(staff),
-  orderId: id,
-  version: T.Integer({ minimum: 1, maximum: 2147483647 }),
-}
 const seatNo = T.Union([T.Integer({ minimum: 1, maximum: 2147483647 }), T.Null()])
 const choices = T.Array(id, { maxItems: 12 })
 const strict = { additionalProperties: false }
 export type ApprovalMode = 'relaxed' | 'tiered' | 'strict'
 export const demoManager = 'Demo Chen'
-const authorization = {
-  reason: T.Optional(T.String({ maxLength: 160 })),
-  approvedBy: T.Optional(T.Literal(demoManager)),
-}
-const restock = T.Object({ ...authorization, unprepared: T.Boolean() }, strict)
 const text = T.String({ maxLength: 160 })
 const money = T.Integer({ minimum: 0, maximum: 9999999 })
 const version = T.Integer({ minimum: 1, maximum: 2147483647 })
@@ -129,8 +115,6 @@ const paths = T.Optional(
     { maxItems: 12 },
   ),
 )
-const management = { ...base, ...authorization, revision: version }
-const late = { ...authorization, scope: T.Optional(T.String({ maxLength: 8192 })) }
 const fulfillment = T.Union([T.Literal('toGo'), T.Literal('eatIn')])
 export type QuickMode = Static<typeof fulfillment>
 export function normalizePhone(raw: string) {
@@ -139,27 +123,28 @@ export function normalizePhone(raw: string) {
   if (raw.trim().startsWith('+') && !/^1\d{10}$/.test(digits)) return null
   return /^1?[2-9]\d{2}[2-9]\d{6}$/.test(digits) ? digits.slice(-10) : null
 }
+const terminal = T.String({ pattern: '^POS-[A-Za-z0-9-]{1,36}$' })
+const demoApprover = T.Literal(demoManager)
+const contactPhone = {
+  action: T.Union([T.Literal('seal'), T.Literal('search')]),
+  terminal,
+  phone: T.String({ maxLength: 32 }),
+}
+const contactOrder = {
+  action: T.Union([T.Literal('view'), T.Literal('copy')]),
+  terminal,
+  orderId: id,
+  version: T.Integer({ minimum: 1, maximum: 2147483647 }),
+}
 export const ContactSchema = T.Union([
-  T.Object(
-    {
-      action: T.Union([T.Literal('seal'), T.Literal('search')]),
-      terminal: base.terminal,
-      phone: T.String({ maxLength: 32 }),
-    },
-    strict,
-  ),
-  T.Object(
-    {
-      action: T.Union([T.Literal('view'), T.Literal('copy')]),
-      terminal: base.terminal,
-      orderId: id,
-      version: order.version,
-      approvedBy: authorization.approvedBy,
-    },
-    strict,
-  ),
+  T.Object(contactPhone, strict),
+  T.Object({ ...contactOrder, approvedBy: T.Optional(demoApprover) }, strict),
 ])
-export type ContactRequest = Static<typeof ContactSchema>
+export const EmployeeContactSchema = T.Union([
+  T.Object({ ...contactPhone, actor: id }, strict),
+  T.Object({ ...contactOrder, actor: id, approvedBy: T.Optional(id) }, strict),
+])
+export type ContactRequest = Static<typeof ContactSchema> | Static<typeof EmployeeContactSchema>
 export type ContactResult = { error?: ErrorCode; phone?: string; ids?: string[]; token?: string }
 const booking = T.Object(
   {
@@ -185,6 +170,7 @@ const dish = {
 const rate = T.Integer({ minimum: 0, maximum: 100000 })
 const settings = T.Object(
   {
+    approvalMode: T.Optional(T.Union([T.Literal('relaxed'), T.Literal('tiered'), T.Literal('strict')])),
     zh: text,
     en: text,
     address: text,
@@ -228,7 +214,7 @@ const serviceSchema = T.Object(servicePolicy, strict)
 export type ServicePolicy = Static<typeof serviceSchema>
 const serviceTarget = { sessionId: id, version, orderVersion: T.Union([version, T.Null()]) }
 const groupTargets = T.Array(T.Object(serviceTarget, strict), { minItems: 2 })
-const grouped = { ...day, groupId: id, targets: groupTargets }
+
 const splitMode = T.Union([T.Literal('table'), T.Literal('seat')])
 const splitTargets = T.Array(T.Object({ orderId: id, version }, strict), { minItems: 1 })
 const splitBill = T.Object(
@@ -264,250 +250,302 @@ const shareRule = T.Object(
   },
   strict,
 )
-const selection = { ...day, planId: id, quote: T.String({ minLength: 1, maxLength: 512 }) }
-export const CommandSchema = T.Union([
-  T.Object(
-    {
-      ...selection,
-      kind: T.Literal('payBills'),
-      billIds: T.Array(id, { minItems: 1 }),
-      tendered: T.Integer({ minimum: 1, maximum: 99999999 }),
-      reviewed: T.Optional(T.Boolean()),
-      requireReceipt: T.Optional(T.Boolean()),
-    },
-    strict,
-  ),
-  T.Object(
-    { ...selection, kind: T.Literal('assignPending'), billIds: T.Array(id), portionId: id },
-    strict,
-  ),
-  T.Object(
-    {
-      ...day,
-      kind: T.Literal('notePaid'),
-      portionId: id,
-      note: T.String({ minLength: 1, maxLength: 160 }),
-    },
-    strict,
-  ),
-  T.Object({ ...order, kind: T.Literal('addOn') }, strict),
-  T.Object({ ...base, kind: T.Literal('changeLimit'), previous: version, amount: version }, strict),
-  T.Object({ ...base, kind: T.Literal('splitMode'), mode: splitMode, previous: splitMode }, strict),
-  T.Object({ ...day, kind: T.Literal('resetSplit'), targets: splitTargets }, strict),
-  T.Object(
-    {
-      ...day,
-      kind: T.Literal('saveSplit'),
-      targets: splitTargets,
-      bills: T.Array(splitBill),
-      rules: T.Optional(T.Array(shareRule)),
-      confirm: T.Boolean(),
-    },
-    strict,
-  ),
-  T.Object(
-    { ...day, kind: T.Literal('mergeTables'), targets: groupTargets, server: T.Optional(staff) },
-    strict,
-  ),
-  T.Object(
-    {
-      ...grouped,
-      kind: T.Literal('unmergeTables'),
-      restore: T.Optional(
-        T.Array(T.Object({ sessionId: id, server: T.Optional(staff), tableId: T.Optional(id) }, strict)),
-      ),
-    },
-    strict,
-  ),
-  T.Object(
-    { ...grouped, kind: T.Literal('vacateTable'), tableId: id, toTableId: id, portionIds: T.Array(id) },
-    strict,
-  ),
-  T.Object({ ...day, kind: T.Literal('clearVacancy'), vacancyId: id }, strict),
-  T.Object({ ...order, kind: T.Literal('resolveShared'), portionId: id }, strict),
-  T.Object({ ...base, kind: T.Literal('servicePolicy'), ...serviceSchema.properties }, strict),
-  T.Object({ ...day, kind: T.Literal('moveTable'), ...serviceTarget, tableId: id }, strict),
-  T.Object(
-    {
-      ...day,
-      kind: T.Literal('handoff'),
-      targets: T.Array(T.Object(serviceTarget, strict), { minItems: 1 }),
-      server: staff,
-      policyVersion: version,
-      confirmedBy: T.Optional(staff),
-      approvedBy: T.Optional(T.Literal(demoManager)),
-    },
-    strict,
-  ),
-  T.Object({ ...management, kind: T.Literal('settings'), data: settings, version: money }, strict),
-  T.Object(
-    { ...management, kind: T.Literal('activate'), menu, draftVersion: T.Optional(money) },
-    strict,
-  ),
-  T.Object({ ...management, kind: T.Literal('saveMenu'), menu: draftMenu, draftVersion: money }, strict),
-  T.Object(
-    {
-      ...management,
-      kind: T.Literal('override'),
-      target: text,
-      channel: T.Union([T.Literal('all'), T.Literal('store'), T.Literal('web')]),
-      minutes: T.Integer({ minimum: 0, maximum: 525600 }),
-      amount: T.Union([money, T.Null()]),
-      remove: T.Boolean(),
-    },
-    strict,
-  ),
-  T.Object(
-    {
-      ...base,
-      ...authorization,
-      kind: T.Literal('adjust'),
-      pool: id,
-      version,
-      amount: money,
-      mode: T.Union([
-        T.Literal('total'),
-        T.Literal('daily'),
-        T.Literal('temporary'),
-        T.Literal('unlimited'),
-        T.Literal('add'),
-        T.Literal('set'),
-      ]),
-    },
-    strict,
-  ),
-  T.Object(
-    {
-      ...order,
-      ...authorization,
-      kind: T.Literal('discount'),
-      billId: T.Optional(id),
-      portionId: T.Optional(id),
-      mode: T.Union([T.Literal('fixed'), T.Literal('percent'), T.Literal('remove')]),
-      value: money,
-    },
-    strict,
-  ),
-  T.Object({ ...order, ...authorization, kind: T.Literal('endSwap'), portionId: id }, strict),
-  T.Object({ ...base, kind: T.Literal('openDay') }, strict),
-  T.Object({ ...day, kind: T.Literal('confirmCash'), paymentId: id }, strict),
-  T.Object(
-    {
-      ...day,
-      kind: T.Literal('closeDay'),
-      carry: T.Optional(T.Array(id)),
-      revision: T.Optional(T.Integer({ minimum: 0 })),
-      clear: T.Optional(T.Array(T.Object({ sessionId: id, version }, strict), { minItems: 1 })),
-      vacancies: T.Optional(T.Array(id, { minItems: 1, uniqueItems: true })),
-    },
-    strict,
-  ),
-  T.Object({ ...day, kind: T.Literal('quick'), reservation, mode: fulfillment, ...dish }, strict),
-  T.Object(
-    {
-      ...order,
-      kind: T.Literal('pickup'),
-      step: T.Union([T.Literal('ready'), T.Literal('undo'), T.Literal('collect')]),
-      reason: T.Optional(text),
-    },
-    strict,
-  ),
-  T.Object({ ...order, kind: T.Literal('changeMode'), reservation, mode: fulfillment }, strict),
-  // Pre-013 successful requests lack guests. Require it after receipt lookup.
-  T.Object({ ...day, kind: T.Literal('seat'), tableId: id, guests: T.Optional(version) }, strict),
-  T.Object(
-    {
-      ...day,
-      kind: T.Literal('guests'),
-      sessionId: id,
-      version,
-      action: T.Union([T.Literal('add'), T.Literal('leave'), T.Literal('correct')]),
-      count: version,
-    },
-    strict,
-  ),
-  T.Object({ ...day, kind: T.Literal('continueDining'), sessionId: id, version }, strict),
-  T.Object(
-    {
-      ...day,
-      kind: T.Literal('clearTables'),
-      targets: T.Array(T.Object({ sessionId: id, version }, strict), { minItems: 1 }),
-    },
-    strict,
-  ),
-  T.Object(
-    {
-      ...base,
-      kind: T.Literal('clearMode'),
-      version,
-      mode: T.Union([T.Literal('auto'), T.Literal('manual')]),
-    },
-    strict,
-  ),
-  T.Object(
-    {
-      ...order,
-      kind: T.Literal('add'),
-      shared: T.Optional(T.Boolean()),
-      ...dish,
-      replaces: T.Optional(id),
-      seatNo: T.Optional(seatNo),
-    },
-    strict,
-  ),
-  T.Object(
-    {
-      ...order,
-      kind: T.Literal('editPortion'),
-      ...authorization,
-      portionId: id,
-      seatNo,
-      choices: T.Optional(choices),
-      paths,
-    },
-    strict,
-  ),
-  T.Object(
-    {
-      ...order,
-      kind: T.Literal('cancelPortion'),
-      portionId: id,
-      ...authorization,
-      restock: T.Optional(restock),
-      kitchen: T.Optional(
-        T.Array(T.Union([T.Literal('unused'), T.Literal('keep'), T.Literal('redo')]), {
-          minItems: 2,
-          maxItems: 2,
-        }),
-      ),
-      swap: T.Optional(T.Boolean()),
-    },
-    strict,
-  ),
-  T.Object({ ...order, kind: T.Literal('cancelSent'), ...authorization }, strict),
-  T.Object({ ...order, kind: T.Literal('cancelDraft') }, strict),
-  // Legacy requests without IDs can only replay an existing success.
-  T.Object({ ...order, kind: T.Literal('holdPortion'), portionId: id }, strict),
-  T.Object({ ...order, kind: T.Literal('resumePortion'), portionId: id }, strict),
-  T.Object({ ...order, ...late, kind: T.Literal('firePortion'), portionId: id }, strict),
-  T.Object({ ...order, ...late, kind: T.Literal('send'), portionIds: T.Optional(T.Array(id)) }, strict),
-  T.Object({ ...order, kind: T.Literal('cancelEmpty') }, strict),
-  T.Object(
-    {
-      ...order,
-      kind: T.Literal('cash'),
-      reviewed: T.Optional(T.Boolean()),
-      requireReceipt: T.Optional(T.Boolean()),
-      checkId: id,
-      expectedCheck: T.Optional(
-        T.Object({ version, due: T.Integer({ minimum: 0, maximum: 99999999 }) }, strict),
-      ),
-      tendered: T.Integer({ minimum: 1, maximum: 99999999 }),
-    },
-    strict,
-  ),
-])
-export type Command = Static<typeof CommandSchema>
+const demoActor = T.Optional(demoNames)
+function commandSchema<
+  S extends typeof id | typeof demoNames,
+  A extends typeof id | typeof demoApprover,
+  B extends typeof id | typeof demoActor,
+>(staff: S, approver: A, actor: B) {
+  const base = {
+    actor,
+    commandId: id,
+    terminal,
+  }
+  const day = { ...base, dayId: id }
+  const order = {
+    ...day,
+    assistedBy: T.Optional(staff),
+    orderId: id,
+    version: T.Integer({ minimum: 1, maximum: 2147483647 }),
+  }
+  const authorization = {
+    reason: T.Optional(T.String({ maxLength: 160 })),
+    approvedBy: T.Optional(approver),
+  }
+  const restock = T.Object({ ...authorization, unprepared: T.Boolean() }, strict)
+  const management = { ...base, ...authorization, revision: version }
+  const late = { ...authorization, scope: T.Optional(T.String({ maxLength: 8192 })) }
+  const grouped = { ...day, groupId: id, targets: groupTargets }
+  const selection = { ...day, planId: id, quote: T.String({ minLength: 1, maxLength: 512 }) }
+  return T.Union([
+    T.Object(
+      {
+        ...selection,
+        kind: T.Literal('payBills'),
+        billIds: T.Array(id, { minItems: 1 }),
+        tendered: T.Integer({ minimum: 1, maximum: 99999999 }),
+        reviewed: T.Optional(T.Boolean()),
+        requireReceipt: T.Optional(T.Boolean()),
+      },
+      strict,
+    ),
+    T.Object(
+      { ...selection, kind: T.Literal('assignPending'), billIds: T.Array(id), portionId: id },
+      strict,
+    ),
+    T.Object(
+      {
+        ...day,
+        kind: T.Literal('notePaid'),
+        portionId: id,
+        note: T.String({ minLength: 1, maxLength: 160 }),
+      },
+      strict,
+    ),
+    T.Object({ ...order, kind: T.Literal('addOn') }, strict),
+    T.Object({ ...base, kind: T.Literal('changeLimit'), previous: version, amount: version }, strict),
+    T.Object({ ...base, kind: T.Literal('splitMode'), mode: splitMode, previous: splitMode }, strict),
+    T.Object({ ...day, kind: T.Literal('resetSplit'), targets: splitTargets }, strict),
+    T.Object(
+      {
+        ...day,
+        kind: T.Literal('saveSplit'),
+        targets: splitTargets,
+        bills: T.Array(splitBill),
+        rules: T.Optional(T.Array(shareRule)),
+        confirm: T.Boolean(),
+      },
+      strict,
+    ),
+    T.Object(
+      { ...day, kind: T.Literal('mergeTables'), targets: groupTargets, server: T.Optional(staff) },
+      strict,
+    ),
+    T.Object(
+      {
+        ...grouped,
+        kind: T.Literal('unmergeTables'),
+        restore: T.Optional(
+          T.Array(
+            T.Object({ sessionId: id, server: T.Optional(staff), tableId: T.Optional(id) }, strict),
+          ),
+        ),
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...grouped,
+        kind: T.Literal('vacateTable'),
+        tableId: id,
+        toTableId: id,
+        portionIds: T.Array(id),
+      },
+      strict,
+    ),
+    T.Object({ ...day, kind: T.Literal('clearVacancy'), vacancyId: id }, strict),
+    T.Object({ ...order, kind: T.Literal('resolveShared'), portionId: id }, strict),
+    T.Object({ ...base, kind: T.Literal('servicePolicy'), ...serviceSchema.properties }, strict),
+    T.Object({ ...day, kind: T.Literal('moveTable'), ...serviceTarget, tableId: id }, strict),
+    T.Object(
+      {
+        ...day,
+        kind: T.Literal('handoff'),
+        targets: T.Array(T.Object(serviceTarget, strict), { minItems: 1 }),
+        server: staff,
+        policyVersion: version,
+        confirmedBy: T.Optional(staff),
+        approvedBy: T.Optional(approver),
+      },
+      strict,
+    ),
+    T.Object({ ...management, kind: T.Literal('settings'), data: settings, version: money }, strict),
+    T.Object(
+      { ...management, kind: T.Literal('activate'), menu, draftVersion: T.Optional(money) },
+      strict,
+    ),
+    T.Object(
+      { ...management, kind: T.Literal('saveMenu'), menu: draftMenu, draftVersion: money },
+      strict,
+    ),
+    T.Object(
+      {
+        ...management,
+        kind: T.Literal('override'),
+        target: text,
+        channel: T.Union([T.Literal('all'), T.Literal('store'), T.Literal('web')]),
+        minutes: T.Integer({ minimum: 0, maximum: 525600 }),
+        amount: T.Union([money, T.Null()]),
+        remove: T.Boolean(),
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...base,
+        ...authorization,
+        kind: T.Literal('adjust'),
+        pool: id,
+        version,
+        amount: money,
+        mode: T.Union([
+          T.Literal('total'),
+          T.Literal('daily'),
+          T.Literal('temporary'),
+          T.Literal('unlimited'),
+          T.Literal('add'),
+          T.Literal('set'),
+        ]),
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...order,
+        ...authorization,
+        kind: T.Literal('discount'),
+        billId: T.Optional(id),
+        portionId: T.Optional(id),
+        mode: T.Union([T.Literal('fixed'), T.Literal('percent'), T.Literal('remove')]),
+        value: money,
+      },
+      strict,
+    ),
+    T.Object({ ...order, ...authorization, kind: T.Literal('endSwap'), portionId: id }, strict),
+    T.Object({ ...base, kind: T.Literal('openDay') }, strict),
+    T.Object({ ...day, kind: T.Literal('confirmCash'), paymentId: id }, strict),
+    T.Object(
+      {
+        ...day,
+        kind: T.Literal('closeDay'),
+        carry: T.Optional(T.Array(id)),
+        revision: T.Optional(T.Integer({ minimum: 0 })),
+        clear: T.Optional(T.Array(T.Object({ sessionId: id, version }, strict), { minItems: 1 })),
+        vacancies: T.Optional(T.Array(id, { minItems: 1, uniqueItems: true })),
+      },
+      strict,
+    ),
+    T.Object({ ...day, kind: T.Literal('quick'), reservation, mode: fulfillment, ...dish }, strict),
+    T.Object(
+      {
+        ...order,
+        kind: T.Literal('pickup'),
+        step: T.Union([T.Literal('ready'), T.Literal('undo'), T.Literal('collect')]),
+        reason: T.Optional(text),
+      },
+      strict,
+    ),
+    T.Object({ ...order, kind: T.Literal('changeMode'), reservation, mode: fulfillment }, strict),
+    // Pre-013 successful requests lack guests. Require it after receipt lookup.
+    T.Object({ ...day, kind: T.Literal('seat'), tableId: id, guests: T.Optional(version) }, strict),
+    T.Object(
+      {
+        ...day,
+        kind: T.Literal('guests'),
+        sessionId: id,
+        version,
+        action: T.Union([T.Literal('add'), T.Literal('leave'), T.Literal('correct')]),
+        count: version,
+      },
+      strict,
+    ),
+    T.Object({ ...day, kind: T.Literal('continueDining'), sessionId: id, version }, strict),
+    T.Object(
+      {
+        ...day,
+        kind: T.Literal('clearTables'),
+        targets: T.Array(T.Object({ sessionId: id, version }, strict), { minItems: 1 }),
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...base,
+        kind: T.Literal('clearMode'),
+        version,
+        mode: T.Union([T.Literal('auto'), T.Literal('manual')]),
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...order,
+        kind: T.Literal('add'),
+        shared: T.Optional(T.Boolean()),
+        ...dish,
+        replaces: T.Optional(id),
+        seatNo: T.Optional(seatNo),
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...order,
+        kind: T.Literal('editPortion'),
+        ...authorization,
+        portionId: id,
+        seatNo,
+        choices: T.Optional(choices),
+        paths,
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...order,
+        kind: T.Literal('cancelPortion'),
+        portionId: id,
+        ...authorization,
+        restock: T.Optional(restock),
+        kitchen: T.Optional(
+          T.Array(T.Union([T.Literal('unused'), T.Literal('keep'), T.Literal('redo')]), {
+            minItems: 2,
+            maxItems: 2,
+          }),
+        ),
+        swap: T.Optional(T.Boolean()),
+      },
+      strict,
+    ),
+    T.Object({ ...order, kind: T.Literal('cancelSent'), ...authorization }, strict),
+    T.Object({ ...order, kind: T.Literal('cancelDraft') }, strict),
+    // Legacy requests without IDs can only replay an existing success.
+    T.Object({ ...order, kind: T.Literal('holdPortion'), portionId: id }, strict),
+    T.Object({ ...order, kind: T.Literal('resumePortion'), portionId: id }, strict),
+    T.Object({ ...order, ...late, kind: T.Literal('firePortion'), portionId: id }, strict),
+    T.Object(
+      { ...order, ...late, kind: T.Literal('send'), portionIds: T.Optional(T.Array(id)) },
+      strict,
+    ),
+    T.Object({ ...order, kind: T.Literal('cancelEmpty') }, strict),
+    T.Object(
+      {
+        ...order,
+        kind: T.Literal('cash'),
+        reviewed: T.Optional(T.Boolean()),
+        requireReceipt: T.Optional(T.Boolean()),
+        checkId: id,
+        expectedCheck: T.Optional(
+          T.Object({ version, due: T.Integer({ minimum: 0, maximum: 99999999 }) }, strict),
+        ),
+        tendered: T.Integer({ minimum: 1, maximum: 99999999 }),
+      },
+      strict,
+    ),
+  ])
+}
+export const CommandSchema = commandSchema(demoNames, demoApprover, demoActor)
+// Validate after Store Core has rejected caller identity claims and bound trusted credentials.
+export const EmployeeCommandSchema = commandSchema(id, id, id)
+export function validEmployeeCommand(input: unknown): input is Command {
+  return Value.Check(EmployeeCommandSchema, input)
+}
+export function validEmployeeContact(input: unknown): input is ContactRequest {
+  return Value.Check(EmployeeContactSchema, input)
+}
+// Legacy local commands may omit the actor. Authenticated commands require it at runtime.
+type InternalCommand<C> = C extends { actor: string } ? Omit<C, 'actor'> & { actor?: string } : never
+export type Command = InternalCommand<Static<typeof EmployeeCommandSchema>>
 export type Action = Command['kind'] | 'contact'
 export type Receipt = {
   sessionId?: DiningSessionId
@@ -828,6 +866,7 @@ export type SplitPlan = {
   unassigned: string[]
 }
 export type State = {
+  serviceStaff?: { id: string; name: string; active: boolean }[]
   settlements?: Settlement[]
   changeLimit?: number
   changeConfigured?: boolean

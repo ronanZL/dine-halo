@@ -1,6 +1,7 @@
 import type { Offer, PriceSnapshot } from '@dinehalo/pricing'
 import { sql } from 'kysely'
-import { demoManager, type Command, type ApprovalMode } from '@dinehalo/contracts'
+import { canApprove } from '../staff/index.ts'
+import { type Command, type ApprovalMode } from '@dinehalo/contracts'
 import type {
   BusinessDayId,
   DiningSessionId,
@@ -195,7 +196,7 @@ export async function updateOrder(
     case 'discount':
       break
     case 'endSwap': {
-      authorize(c)
+      await authorize(tx, c)
       const r = await tx
         .updateTable('swaps')
         .set({ replacement: 'closed-' + c.portionId })
@@ -226,7 +227,7 @@ export async function updateOrder(
       requireRule(portions.length && portions.every((p) => p.status === 'cancelled'), 'INVALID_STATE')
       if (c.kind === 'cancelSent') {
         requireRule(c.reason?.trim(), 'REASON_REQUIRED')
-        requireRule(c.approvedBy === demoManager, 'APPROVAL_REQUIRED')
+        requireRule(c.approvedBy && (await canApprove(tx, c.actor, c.approvedBy)), 'APPROVAL_REQUIRED')
         const checkId = await cancelCheck(tx, order.id)
         return { ...(await complete()), checkId }
       }

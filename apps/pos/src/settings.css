@@ -122,6 +122,20 @@
 .shell > nav .logo {
   height: clamp(66px, 10vh, 100px);
 }
+/* A signed-in manager has nine destinations plus a touch-sized sign-out action. */
+.shell > nav:has(> div > button) {
+  gap: 4px;
+}
+.shell > nav:has(> div > button) > button {
+  height: clamp(60px, 7.8dvh, 78px);
+}
+.shell > nav > div:has(> button) {
+  padding-bottom: 8px;
+}
+.shell > nav > div > button {
+  width: 100%;
+  height: 48px;
+}
 header .store-names {
   max-width: 48%;
   min-width: 0;

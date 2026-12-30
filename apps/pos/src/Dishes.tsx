@@ -1,6 +1,7 @@
 import { t as translate } from './translate.ts'
 import { primaryName, secondaryName } from './preferences.ts'
 import { Management } from './Menu.tsx'
+import { useDraft } from './identity/Station.tsx'
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import type { State } from '@dinehalo/contracts'
@@ -23,12 +24,12 @@ export function Options({
   add: (o: Offer, choices: string[], note: string) => Promise<void>
   tax: number
 }) {
-  const [selected, select] = useState(() =>
+  const [selected, select] = useDraft('choices', () =>
     Object.fromEntries(offer.groups.map((g) => [g.id, g.defaultId ?? ''])),
   )
   const [discard, setDiscard] = useState(false)
   const ids = Object.values(selected)
-  const [note, setNote] = useState('')
+  const [note, setNote] = useDraft('note', '')
   let quote
   try {
     quote = price(offer, ids, tax)

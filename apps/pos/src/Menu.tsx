@@ -1,4 +1,5 @@
 import { stamp } from './preferences.ts'
+import { useStation } from './identity/Station.tsx'
 import { t as translate } from './translate.ts'
 import { useState, useRef } from 'react'
 import { demoManager, type Command, type OrderView } from '@dinehalo/contracts'
@@ -39,6 +40,7 @@ export function Consent({
   approve: (v: boolean) => void
   change: (v: string) => void
 }) {
+  const station = useStation()
   return (
     <div className="consent">
       <input
@@ -51,26 +53,29 @@ export function Consent({
           approve(false)
         }}
       />
-      <label>
-        <input
-          type="checkbox"
-          checked={approved}
-          disabled={!reason.trim()}
-          onChange={(e) => approve(e.target.checked)}
-        />{' '}
-        {translate('演示经理批准')}
-      </label>
+      {!station && (
+        <label>
+          <input
+            type="checkbox"
+            checked={approved}
+            disabled={!reason.trim()}
+            onChange={(e) => approve(e.target.checked)}
+          />{' '}
+          {translate('演示经理批准')}
+        </label>
+      )}
     </div>
   )
 }
 export function useConsent() {
+  const station = useStation()
   const [reason, change] = useState('')
   const [approved, approve] = useState(false)
   return {
     form: <Consent {...{ reason, change, approved, approve }} />,
     reset: () => approve(false),
-    ok: approved && !!reason.trim(),
-    auth: { reason, ...(approved ? { approvedBy: demoManager as typeof demoManager } : {}) },
+    ok: (!!station || approved) && !!reason.trim(),
+    auth: { reason, ...(approved && !station ? { approvedBy: demoManager as typeof demoManager } : {}) },
   }
 }
 export function Discount({ api, close, order }: { order: OrderView } & Props) {
@@ -184,16 +189,20 @@ export function Discount({ api, close, order }: { order: OrderView } & Props) {
           }
           onClick={async () => {
             if (
-              await api.submit({
-                kind: 'discount',
-                orderId: order.id,
-                version,
-                dayId: order.dayId,
-                mode,
-                value,
-                ...(bill ? { billId: bill.id } : portionId ? { portionId } : {}),
-                ...consent.auth,
-              })
+              await api.submit(
+                {
+                  kind: 'discount',
+                  orderId: order.id,
+                  version,
+                  dayId: order.dayId,
+                  mode,
+                  value,
+                  ...(bill ? { billId: bill.id } : portionId ? { portionId } : {}),
+                  ...consent.auth,
+                },
+                false,
+                { amount: totals ?? 0 },
+              )
             )
               close()
           }}

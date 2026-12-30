@@ -1,3 +1,4 @@
+import { serviceStaff } from './modules/staff/index.ts'
 import { closingRevision, pendingReceipts } from './modules/business-day/index.ts'
 import { settlementState, paidByPortion, residual, splitState } from './modules/billing/index.ts'
 import { locations, groupViews, readService } from './modules/dining/index.ts'
@@ -10,7 +11,11 @@ import type { Offer, PriceSnapshot } from '@dinehalo/pricing'
 import type { Tx } from './platform/schema.ts'
 
 // A single consistent read model for the small demonstration dataset.
-export async function snapshot(db: Tx, approvalMode: ApprovalMode): Promise<State> {
+export async function snapshot(
+  db: Tx,
+  approvalMode: ApprovalMode,
+  withEmployees = false,
+): Promise<State> {
   const store = await db
     .selectFrom('stores')
     .select(['id', 'zh', 'en', 'zone', 'tax_bps as taxBps', 'cutoff'])
@@ -254,6 +259,7 @@ export async function snapshot(db: Tx, approvalMode: ApprovalMode): Promise<Stat
       .execute(),
     dining: { ...policy, sessions },
     service: await readService(db),
+    ...(withEmployees ? { serviceStaff: await serviceStaff(db) } : {}),
     settings: await settingsHistory(db),
     capabilities: { quickOrders: true, pickup: true, contacts: contactsEnabled() },
     store: { ...store, approvalMode, country: 'US', currency: 'USD' },

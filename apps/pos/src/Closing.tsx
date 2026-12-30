@@ -67,7 +67,7 @@ function VerifyReceipt({ item, api, dayId }: { item: PendingReceipt; api: Store;
       <small>
         {translate('命令')} {item.commandId}
       </small>
-      <p>{translate('请在原终端重试原命令')}</p>
+      <p>{translate(api.station ? '请先在原终端核对原结果' : '请在原终端重试原命令')}</p>
       {!local && (
         <>
           <p>{translate('无法重试时请人工核实')}</p>

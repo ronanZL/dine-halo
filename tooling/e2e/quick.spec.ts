@@ -70,8 +70,14 @@ test('Q02 Q03 Q06 Q15 Q16 counter order, resume and settle', async ({ page, cont
       await page.route('**/api/state', (route) => route.abort('failed'))
       await page.reload()
       await expect(page.getByRole('alert')).toContainText('门店主机失联')
+      // Keep the outage in place until the manual retry has actually fired.
+      // Otherwise an automatic refresh can remove the button before the click.
+      await Promise.all([
+        page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/state')),
+        click('重新连接'),
+      ])
       await page.unroute('**/api/state')
-      await click('重新连接')
+      await expect(button(page, '厨房')).toBeVisible({ timeout: 10000 })
     }
     await click('厨房')
     await expect(page.locator('summary').first()).toContainText(/店内.*001/)

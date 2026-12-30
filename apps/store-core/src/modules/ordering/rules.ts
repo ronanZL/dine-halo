@@ -34,7 +34,7 @@ export async function beforeChange(tx: Tx, orderId: OrderId, c: Extract<Command,
     requireRule(!whole || (paid.size > 0 && !c.swap), 'DISCOUNT_LOCK')
     return
   }
-  authorize(c)
+  await authorize(tx, c)
   requireRule(!c.portionId || !c.billId, 'INVALID')
   let selected = lines.filter((l) => !c.portionId || c.portionId === l.id)
   if (c.billId) {
@@ -125,7 +125,7 @@ export async function checkBatch(
           c.reason?.trim(),
         'LATE',
       )
-      authorize(c)
+      await authorize(tx, c)
     }
     requireRule(
       s.choices.every(

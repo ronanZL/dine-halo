@@ -17,16 +17,14 @@ function audit(c: Command, requestId: string, at: string) {
     day_id: 'dayId' in c ? (c.dayId as BusinessDayId) : null,
   }
 }
-export async function execute(
-  db: DB,
-  c: Command,
-  requestId: string,
-  mode: ApprovalMode,
-): Promise<Result> {
+export function commandFingerprint(c: Command, authenticated: boolean) {
   // Keep M1 key order and array order. Include every nested field in future commands.
-  const fingerprint = createHash('sha256')
+  return createHash('sha256')
     .update(
-      JSON.stringify(c, (_, value: unknown) => {
+      JSON.stringify(c, (field, value: unknown) => {
+        // Verified attestations are transaction evidence. A receipt lookup never resends them.
+        if (authenticated && ['approvedBy', 'assistedBy', 'confirmedBy'].includes(field))
+          return undefined
         if (!value || typeof value !== 'object' || Array.isArray(value)) return value
         return Object.fromEntries(
           Object.keys(value)
@@ -36,6 +34,16 @@ export async function execute(
       }),
     )
     .digest('hex')
+}
+export async function execute(
+  db: DB,
+  c: Command,
+  requestId: string,
+  mode: ApprovalMode,
+  authorize?: (tx: Tx, command: Command) => Promise<unknown>,
+  beforeWrite?: (tx: Tx) => Promise<void>,
+): Promise<Result> {
+  const fingerprint = commandFingerprint(c, !!authorize)
   const at = new Date().toISOString()
   const event = audit(c, requestId, at)
   const target =
@@ -52,8 +60,11 @@ export async function execute(
       .values({ id: c.commandId, fingerprint, result: null })
       .onConflict((oc) => oc.column('id').doNothing())
       .execute()
+  let authorized = !authorize
   try {
     const result = await db.transaction().execute(async (tx) => {
+      await authorize?.(tx, c)
+      authorized = true
       await remember(tx)
       const prev = await tx
         .selectFrom('commands')
@@ -62,6 +73,7 @@ export async function execute(
         .executeTakeFirstOrThrow()
       requireRule(prev.fingerprint === fingerprint, 'COMMAND_MISMATCH')
       if (prev.result) return JSON.parse(prev.result) as Receipt
+      await beforeWrite?.(tx)
       const refreshFloor = await watchEarlierOrders(tx, c)
       const { diningChange, portionChange, orderTransition, ...receipt } = await dispatch(
         tx,
@@ -87,7 +99,7 @@ export async function execute(
             : c.kind === 'closeDay'
               ? 'open -> closed'
               : 'free -> occupied'),
-        ...((c.kind === 'cash' || c.kind === 'payBills') && c.requireReceipt
+        ...((c.kind === 'cash' || c.kind === 'payBills') && (authorize || c.requireReceipt)
           ? { requireReceipt: true, paid: c.tendered - receipt.change! }
           : {}),
         tendered: c.kind === 'cash' ? c.tendered : undefined,
@@ -128,7 +140,7 @@ export async function execute(
     const code = error instanceof Rejected ? error.code : 'INTERNAL'
     // The transaction above has ended. A failed attempt must survive its rollback.
     await db.transaction().execute(async (tx) => {
-      await remember(tx)
+      if (authorized) await remember(tx)
       await tx
         .insertInto('audit')
         .values({ ...event, entity_id: target, detail: code, outcome: 'failure' })

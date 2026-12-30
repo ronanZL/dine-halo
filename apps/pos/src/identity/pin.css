@@ -1,0 +1,32 @@
+﻿.pin-pad {
+  display: grid;
+  width: min(100%, 368px);
+  gap: 14px;
+  text-align: center;
+  margin-inline: auto;
+  padding: 18px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.pin-pad [role='status'] {
+  color: var(--green);
+  font-size: 22px;
+  line-height: 32px;
+}
+.pin-keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.pin-keys button {
+  color: var(--ink);
+  background: var(--wash);
+  font-size: 22px;
+  min-height: 58px;
+}
+.pin-keys button:is(:nth-child(10), :last-child) {
+  font-size: 15px;
+  color: var(--green);
+  background: var(--pale);
+}

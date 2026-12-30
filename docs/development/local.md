@@ -2,17 +2,27 @@
 
 [启动与演示](../../README.md) · [验收](../specs/m1.md) · [协作规范](ai-workflow.md)
 
+## M5 营业试用
+
+[同源网页与营业试用](m5-accounts.md)使用 DINEHALO_ENV=store。独立账号模式使用 identity。另见[离线部署](m5-deployment.md)。当前迁移至 018_identity，原 M4 交易开发库与 M5 身份试用库分离。首次升级前停服备份，保管匹配的身份与联系方式密钥。不得把开发库用于故障注入。
+
 ## M4 及后续版本的回归
 
-在当前工作树激活工具链、安装依赖后从根目录执行。切勿使用真实门店库。完整检查已包含下列专项使用的用例，日常按需选跑。
+在当前工作树激活工具链、安装依赖后从根目录执行。切勿使用真实门店库。按[分级验证](ai-workflow.md#分级验证)选择命令，不必逐行运行。
 
 | 命令 | 范围 |
 | --- | --- |
+| `pnpm shared` 后执行 `pnpm exec vitest run packages/contracts/test` | L1 示例。共享包产物已是当前版本时可直接跑相关文件。浏览器专项先确认应用已构建。 |
+| `pnpm check:integration` | L2。类型、规范、边界、格式、Node 检查、全部 Vitest、应用构建、四档晚市及账号和 PIN 专项、进程恢复。结果在 `.local/test/integration`。另补受影响的其他场景。 |
 | `pnpm test:m4` | 构建本树应用，运行四档晚市、合桌重启、英文触控、零元账、样单隔离和回执重试，再运行进程中断恢复。结果目录为 `.local/test/m4-smoke-results`，保留全检截图。 |
 | `node --test tooling/m4-evidence.test.mjs` | 校验规格、试用记录、证据表的 90 个编号唯一且一致，检查引用文件。只检查索引，不执行交易用例。 |
-| `pnpm check` | 类型、规范、边界、格式、场景索引、全部 Vitest、构建、四档 Playwright 和[恢复演练](m4-recovery.md)。 |
+| `pnpm check` | 类型、规范、边界、格式、场景索引、全部 Vitest、构建、四档 Playwright、[进程恢复](m4-recovery.md)及 M5 离线换机、双端日结中断演练。 |
+| `node tooling/m5/restore.mjs` | 先构建共享包。使用独立虚构样本，验证原号核实、批准重放、匹配密钥离线恢复、旧配对失效及备份后的付款缺口。 |
+| `node tooling/m5/dinner.mjs` | 先运行 pnpm build。两台虚构终端按 L06 交易，分别在日结执行前和成功回执送达前强退主机，重启核对批次、金额、任务和唯一审计。与上一项均纳入 L3。 |
 
-Playwright 会重建默认结果目录，重复定位时可加 `--output=.tools/m4-retest`。例如在构建后运行 `pnpm exec playwright test dinner.spec.ts -g E01 --project=1280 --repeat-each=3 --output=.tools/m4-retest`。诊断记录、数据库和密钥留在本机。
+L2、L3 由 [check.mjs](../../tooling/check.mjs) 在本次运行内构建一次共享包，检查通过后仅构建应用。失败立即停止，日志中 `[timing]` 给出每步及总秒数。独立命令仍自行准备构建。Playwright 默认使用可用逻辑处理器数的一半向下取整，最少 1、最多 4 个进程。
+
+Playwright 会重建默认结果目录，重复定位时指定独立目录。例如在构建后执行 `pnpm exec playwright test dinner.spec.ts -g E01 --project=1280 --workers=1 --repeat-each=3 --output=.tools/m4-retest`。串行定位后按原级别复跑。诊断记录、数据库和密钥留在本机。
 
 ## 工作树与启动
 
@@ -52,7 +62,7 @@ better-sqlite3 13.2.0 随包提供 Windows x64 预编译件。工作区跳过 pn
 
 - `pnpm typecheck` 校验两端及测试，`pnpm lint` 检查应用、包和工具，`pnpm boundaries` 通过 TypeScript AST 检查源码导入方向。领域仅可依赖自身和基础类型，公共包不可反向导入应用。跨业务模块仅使用公开入口。复杂用例拆分 domain、use-cases、queries 和 infrastructure，简单模块按需建文件。
 - `pnpm format` / `pnpm format:check` 负责工程源码与配置，保留原型和历史文档的排版。依赖变更使用固定版本并检查锁文件。审查 `git diff --cached` 和 `git diff --cached --check`，小步本地提交，不提交运行数据。
-- `pnpm test` 先构建共享包，随后运行 Vitest。单独运行前先 `pnpm shared`，再用 `pnpm --filter @dinehalo/pricing test` 或 `pnpm --filter @dinehalo/store-core test`。Playwright 使用已安装的 Edge，`pnpm test:e2e` 先构建，再启动编译后的 Store Core和 Vite preview。提交前在根执行 `pnpm check`。
+- `pnpm test` 先构建共享包，随后运行 Vitest。单独运行前先 `pnpm shared`，再用 `pnpm --filter @dinehalo/pricing test` 或 `pnpm --filter @dinehalo/store-core test`。Playwright 使用已安装的 Edge，`pnpm test:e2e` 先构建，再启动编译后的 Store Core 和 Vite preview。交接前按风险核对验证级别。
 - `GET /api/health` 探测 Worker，`GET /api/state` 读取一致快照，`POST /api/commands` 接受 contracts 中的严格联合类型，`/api/events` 仅通知刷新。Store Core 返回查询投影。400 检查输入，409 按业务错误码核对状态，500 查看失败审计，503 或回执丢失须用原命令核对。命令 ID 同时关联终端和参数，重试保留全部字段。未经校验的格式错误只进入请求诊断。
 - 新功能先查规则、明确成功和故障场景，再加测试与契约。交易测试用真实 SQLite，至少检验重试、同号异参、并发、部分写入与恢复。UI 跑真实链路，原型 smoke 不能替代正式验收。
 

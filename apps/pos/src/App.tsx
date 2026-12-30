@@ -1,3 +1,6 @@
+import { ReceiptLookup } from './identity/ReceiptLookup.tsx'
+import { AuditSearch } from './identity/AuditSearch.tsx'
+import * as Dialog from '@radix-ui/react-dialog'
 import { t as translate } from './translate.ts'
 import { useEffect, useState } from 'react'
 import {
@@ -18,6 +21,7 @@ import { Floor } from './Floor.tsx'
 import { Actor } from './Service.tsx'
 import { PayDialog } from './Collections.tsx'
 import type { SplitPlan } from '@dinehalo/contracts'
+import { useResume, useStation } from './identity/Station.tsx'
 import { useStore } from './api.ts'
 import { Feedback, money, time, useNav, labels, activeOrder } from './ui.tsx'
 import { SettingsPanel } from './Settings.tsx'
@@ -48,18 +52,26 @@ function Clock({ zone }: { zone: string }) {
     </span>
   )
 }
-export function App() {
+export function App({ disconnected = false }: { disconnected?: boolean }) {
+  const [receipts, showReceipts] = useState(false)
   usePreferences()
   const [settings, openSettings] = useState(false)
-  const api = useStore()
+  const api = useStore(disconnected)
   const { state, offline, busy, uncertain } = api
   const { page, go, orderId } = useNav()
+  const station = useStation()
+  const resume = useResume(state, page, orderId)
   const [manage, setManage] = useState(false)
   const [notice, setNotice] = useState('')
   const [pay, setPay] = useState<SplitPlan>()
   useEffect(() => {
     if (!api.recovered) return
     const { command, receipt } = api.recovered
+    if (api.station) {
+      setManage(false)
+      openSettings(false)
+      showReceipts(false)
+    }
     setPay(undefined)
     setNotice(
       labels[command.kind] +
@@ -75,10 +87,16 @@ export function App() {
     )
       go('floor', receipt.entityId)
   }, [api.recovered, go])
+  if (resume) return resume
   if (!state)
     return (
       <div className="grid min-h-screen place-content-center">
         <h1>{translate('DineHalo · 松庭小馆')}</h1>
+        {station && (
+          <button className="secondary" onClick={station.lock}>
+            {translate('锁屏')}
+          </button>
+        )}
         {offline ? <Feedback api={api} /> : <p>{translate('正在连接门店主机…')}</p>}
       </div>
     )
@@ -101,29 +119,39 @@ export function App() {
           </svg>
           DineHalo
         </div>
-        {sections.map(([p, label, Icon]) => (
+        {sections
+          .filter(
+            ([p]) =>
+              !station ||
+              station.manager ||
+              (!['audit', 'report'].includes(p) &&
+                !(p === 'pickup' && station.session.role === 'server')),
+          )
+          .map(([p, label, Icon]) => (
+            <button
+              key={p}
+              aria-current={
+                p === page || (p === 'pickup' && page === 'book') || (p === 'floor' && page === 'quick')
+                  ? 'page'
+                  : undefined
+              }
+              onClick={() => navigate(p)}
+            >
+              <Icon size={24} />
+              {translate(label)}
+            </button>
+          ))}
+        {(!station || station.manager) && (
           <button
-            key={p}
-            aria-current={
-              p === page || (p === 'pickup' && page === 'book') || (p === 'floor' && page === 'quick')
-                ? 'page'
-                : undefined
-            }
-            onClick={() => navigate(p)}
+            onClick={() => {
+              api.clear()
+              setManage(true)
+            }}
           >
-            <Icon size={24} />
-            {translate(label)}
+            <Utensils size={23} />
+            {translate('菜单管理')}
           </button>
-        ))}
-        <button
-          onClick={() => {
-            api.clear()
-            setManage(true)
-          }}
-        >
-          <Utensils size={23} />
-          {translate('菜单管理')}
-        </button>
+        )}
         <button
           onClick={() => {
             api.clear()
@@ -133,12 +161,23 @@ export function App() {
           <Settings size={23} />
           {translate('设置')}
         </button>
+        {station && station.session.role !== 'server' && (
+          <button disabled={offline || busy || !!uncertain} onClick={() => showReceipts(true)}>
+            <ReceiptText size={22} />
+            {translate('核实交易')}
+          </button>
+        )}
         <div className="mt-auto grid justify-items-center gap-1 pb-5 text-sm">
           <Monitor size={20} />
-          {translate('演示终端')}
+          {station ? (
+            <button onClick={station.logout}>{translate('退出登录')}</button>
+          ) : (
+            translate('演示终端')
+          )}
         </div>
       </nav>
       <main>
+        {receipts && <ReceiptLookup api={api} close={() => showReceipts(false)} />}
         {settings && <SettingsPanel api={api} close={() => openSettings(false)} />}
         {manage && <Management api={api} close={() => setManage(false)} />}
         <header className="row">
@@ -154,10 +193,24 @@ export function App() {
             <span className={offline ? 'warning' : 'online'}>
               {translate(offline ? '主机失联' : busy ? '提交中…' : '主机在线')}
             </span>
-            <Clock zone={state.store.zone} />
+            {station ? (
+              <button disabled={offline || busy || !!uncertain} onClick={() => station.manage()}>
+                {translate('员工与设备')}
+              </button>
+            ) : (
+              <Clock zone={state.store.zone} />
+            )}
             <span className="flex items-center gap-2">
               <UserRound size={18} />
-              {state.service ? <Actor api={api} /> : translate('林 · 演示')}
+              {station ? (
+                <button className="id-actor" title={station.session.displayName} onClick={station.lock}>
+                  {station.session.displayName} · {translate('锁屏')}
+                </button>
+              ) : state.service ? (
+                <Actor api={api} />
+              ) : (
+                translate('林 · 演示')
+              )}
             </span>
           </div>
         </header>
@@ -206,11 +259,29 @@ export function App() {
             ) : (
               <Floor key={day?.id} state={state} api={api} clear={() => setNotice('')} />
             )
+          ) : page === 'audit' && station?.manager ? (
+            <AuditSearch access={station.access} />
           ) : (
             <Records state={state} api={api} page={page} />
           )}
         </fieldset>
         {pay && <PayDialog api={api} initial={pay} close={() => setPay(undefined)} notify={setNotice} />}
+        {station && api.change !== undefined && (
+          <Dialog.Root open>
+            <Dialog.Portal>
+              <Dialog.Overlay className="overlay" />
+              <Dialog.Content className="modal" aria-describedby={undefined}>
+                <Dialog.Title>
+                  {translate('请确认找零')} · {money(api.change)}
+                </Dialog.Title>
+                <button className="primary" onClick={() => station.complete('cash')}>
+                  {translate('确认找零并锁屏')}
+                </button>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+        )}
+        {api.approvalFlow.dialog}
       </main>
     </div>
   )
