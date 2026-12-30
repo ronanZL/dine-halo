@@ -22,6 +22,60 @@ import type {
   EmployeeRole,
 } from '@dinehalo/contracts'
 export interface Schema {
+  kitchen_config: { id: number; version: number; body: string }
+  kitchen_work: {
+    id: string
+    task_id: TaskId
+    order_id: OrderId
+    portion_id: PortionId
+    component: string
+    station: string
+    version: number
+    progress: 'pending' | 'unknown' | 'started' | 'completed' | 'stopped'
+    active: number
+    notice: 'change' | 'void' | null
+    ack: number
+    checked: number
+    fired: number
+    body: string
+    previous: string | null
+  }
+  kitchen_jobs: {
+    id: string
+    work_id: string | null
+    kind: 'production' | 'change' | 'receipt' | 'test'
+    printer: string
+    body: string
+    status:
+      | 'pending'
+      | 'sending'
+      | 'unsent'
+      | 'unknown'
+      | 'submitted'
+      | 'stopped'
+      | 'expired'
+      | 'resolved'
+      | 'manual'
+    created: number
+    first_failure: number | null
+    slot: number
+    original: string | null
+    detail: string
+    version: number
+  }
+  kitchen_attempts: { seq: Generated<number>; job_id: string; at: number; event: string; detail: string }
+  kitchen_handoffs: { order_id: OrderId; at: number; actor: string; device: string }
+  kitchen_carry: { day_id: BusinessDayId; at: number; actor: string; body: string }
+  kitchen_events: {
+    seq: Generated<number>
+    at: number
+    actor: string
+    device: string
+    command_id: string
+    action: string
+    target: string
+    detail: string
+  }
   identity_config: { id: number; length: 4 | 6; key_check: string; recovery: string }
   employees: {
     id: string
@@ -30,6 +84,7 @@ export interface Schema {
     active: number
     temporary: number
     pin: string | null
+    stations: Generated<string>
   }
   identity_devices: { id: string; name: string; secret: string; limits: string }
   identity_sessions: { token: string; device_id: string; employee_id: string; expires: number }
@@ -188,6 +243,12 @@ export interface Schema {
     command_id: string
   }
   kitchen_batches: { command_id: string; order_id: OrderId; batch_no: number; created: string }
+  kitchen_legacy: {
+    task_id: TaskId
+    reviewed_at: number | null
+    reviewer: string | null
+    reason: string | null
+  }
   tasks: {
     snapshot: string
     seat_no: number | null

@@ -1,6 +1,8 @@
 import { Type as T, type Static } from 'typebox'
 import { Value } from 'typebox/value'
 export * from './identity.ts'
+export * from './kitchen.ts'
+import type { KitchenCarry } from './kitchen.ts'
 export * from './command-roles.ts'
 import type {
   BusinessDate,
@@ -418,6 +420,7 @@ function commandSchema<
       {
         ...day,
         kind: T.Literal('closeDay'),
+        kitchenReview: T.Optional(T.String({ pattern: '^[0-9a-f]{64}$' })),
         carry: T.Optional(T.Array(id)),
         revision: T.Optional(T.Integer({ minimum: 0 })),
         clear: T.Optional(T.Array(T.Object({ sessionId: id, version }, strict), { minItems: 1 })),
@@ -608,6 +611,8 @@ export const messages = {
   SELECTION_REQUIRED: '请刷新收银终端并确认本批菜品',
   DUPLICATE_PORTION: '本批包含重复份号，请重新选择',
   UNSENT: '仍有未送菜品，请先送厨或撤销',
+  KITCHEN_ROUTE: '厨房路由缺失或冲突，请核对档口配置',
+  KITCHEN_PENDING: '请先完成厨房核对',
   STOCK_SHORTAGE: '可售份数不足，本批未送出',
   STOCK_MISSING: '未配置可售份数，本批未送出',
   INVALID_CHOICES: '每组需选择一个有效选项',
@@ -620,7 +625,7 @@ export const messages = {
 } as const
 export type ErrorCode = keyof typeof messages
 export type Shortage = { codes: string[]; required: number; remaining: number }
-export type Failure = { code: ErrorCode; requestId: string; shortage?: Shortage }
+export type Failure = { code: ErrorCode; requestId: string; shortage?: Shortage; kitchen?: string }
 export type Result = { ok: true; result: Receipt } | { ok: false; error: Failure }
 export type DayMetrics = {
   guests: number
@@ -866,6 +871,7 @@ export type SplitPlan = {
   unassigned: string[]
 }
 export type State = {
+  kitchenAlerts?: { warning: number; overdue: number; printing: number; notices: number }
   serviceStaff?: { id: string; name: string; active: boolean }[]
   settlements?: Settlement[]
   changeLimit?: number
@@ -895,6 +901,7 @@ export type State = {
   stock: { code: string; poolId: string; remaining: number }[]
   menu: Offer[]
   closing?: {
+    kitchen?: KitchenCarry
     revision: number
     pending?: { commandId: string; paymentId: string; terminal: string; paid: number }[]
   }

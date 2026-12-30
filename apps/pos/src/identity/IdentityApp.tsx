@@ -1,5 +1,5 @@
 ﻿import { DeviceSettings, homes, type DeviceEdit } from './DeviceSettings.tsx'
-type Tab = 'team' | 'devices' | 'audit'
+type Tab = 'team' | 'devices' | 'audit' | 'kitchen' | 'board' | 'jobs' | 'packing'
 import { useState, useEffect } from 'react'
 import { LockKeyhole, ShieldCheck, Users, Monitor, History } from 'lucide-react'
 import { PinPad } from './PinPad.tsx'
@@ -9,6 +9,10 @@ import { changePref, usePreferences } from '../preferences.ts'
 import { t as translate } from '../translate.ts'
 import { App } from '../App.tsx'
 import { Station } from './Station.tsx'
+import { LegacyKitchen } from './LegacyKitchen.tsx'
+import { KitchenConfigEditor } from '../kitchen/Config.tsx'
+import { KitchenBoard, PrintConsole } from '../kitchen/Board.tsx'
+import { Pack } from '../kitchen/Pack.tsx'
 import './identity.css'
 
 function message({ error, retryAfterMs }: Failure, t: Labels) {
@@ -46,6 +50,7 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
   const english = language === 'en'
   const t: Labels = (zh, en) => (english ? en : translate(zh))
   const person = view?.session
+  const restricted = person?.role === 'kitchen' || person?.role === 'expo'
   const [tab, setTab] = useState<Tab>('team')
   useEffect(() => {
     if (!person) {
@@ -58,7 +63,7 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
       {t('即将锁屏，触摸继续', 'Touch to stay signed in')} · {remaining} s
     </div>
   )
-  if (store && !dashboard && !state.issue && person && !view?.temporary && state.bearer)
+  if (store && !restricted && !dashboard && !state.issue && person && !view?.temporary && state.bearer)
     return (
       <Station
         events={state.events}
@@ -83,9 +88,9 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
         <strong className="id-row">
           <ShieldCheck aria-hidden /> DineHalo
         </strong>
-        <span>{t('员工与设备', 'Staff & devices')}</span>
+        <span>{restricted ? roleName(person.role, t) : t('员工与设备', 'Staff & devices')}</span>
         <div className="id-row id-end">
-          {store && person && !view?.temporary && !state.issue && (
+          {store && !restricted && person && !view?.temporary && !state.issue && (
             <button
               disabled={pending}
               className="primary"
@@ -126,6 +131,11 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
         </div>
       )}
       {warning}
+      {restricted && state.disconnected && (
+        <div role="alert">
+          {t('无法连接门店，请等待重新登录。', 'Disconnected. Sign in again after reconnection.')}
+        </div>
+      )}
       {error && (
         <div role="alert">
           {message(error, t)}
@@ -137,8 +147,9 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
         </div>
       )}
       {!view && !error && <p role="status">{t('正在连接门店…', 'Connecting to store…')}</p>}
-      {view && (
+      {view && !(restricted && state.disconnected) && (
         <Workspace
+          store={store}
           tab={tab}
           setTab={setTab}
           key={revision}
@@ -153,6 +164,7 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
 }
 
 function Workspace({
+  store,
   tab,
   setTab,
   state,
@@ -160,6 +172,7 @@ function Workspace({
   t,
   language,
 }: {
+  store: boolean
   tab: Tab
   setTab: (t: Tab) => void
   state: ReturnType<typeof useIdentity>
@@ -327,12 +340,85 @@ function Workspace({
         </button>
       </section>
     )
+  const canPack = manager || session.role === 'expo' || session.role === 'cashier'
+  const packingLink = store && canPack && tab !== 'packing' && (
+    <button type="button" className="secondary" onClick={() => setTab('packing')}>
+      {t('出餐核对', 'Packing')}
+    </button>
+  )
+  if (
+    store &&
+    state.bearer &&
+    (tab === 'board' || (tab === 'jobs' && manager) || (tab === 'packing' && canPack))
+  )
+    return (
+      <section className="id-dashboard">
+        <div className="id-row">
+          <button className="secondary" onClick={() => setTab('team')}>
+            {t('返回账号', 'Back to account')}
+          </button>
+          {packingLink}
+          {tab !== 'board' && (
+            <button className="secondary" onClick={() => setTab('board')}>
+              {t('进入厨显', 'Kitchen display')}
+            </button>
+          )}
+          {manager && tab !== 'jobs' && (
+            <button className="secondary" onClick={() => setTab('jobs')}>
+              {t('打印任务', 'Print jobs')}
+            </button>
+          )}
+        </div>
+        {tab === 'packing' ? (
+          <Pack token={state.bearer} role={session.role} t={t} english={language === 'en'} />
+        ) : tab === 'board' ? (
+          <KitchenBoard token={state.bearer} session={session} t={t} english={language === 'en'} />
+        ) : (
+          <PrintConsole token={state.bearer} t={t} />
+        )}
+      </section>
+    )
+  const boardLink = store && (
+    <button className="primary" onClick={() => setTab('board')}>
+      {t('进入厨显', 'Kitchen display')}
+    </button>
+  )
+  if (session.role === 'kitchen' || session.role === 'expo')
+    return (
+      <section className="id-card id-stations">
+        <h1>{t('授权档口', 'Authorized stations')}</h1>
+        <ul className="id-row">
+          {session.role === 'expo' ? (
+            <li>{t('全部档口', 'All stations')}</li>
+          ) : (
+            session.stations?.map((code) => <li key={code}>{code}</li>)
+          )}
+        </ul>
+        {packingLink}
+        {boardLink}
+        <div className="id-row">
+          <button type="button" className="secondary" onClick={() => open({ kind: 'changePin' })}>
+            {t('修改 PIN', 'Change PIN')}
+          </button>
+          <button type="button" className="secondary" onClick={state.logout}>
+            {t('退出全部会话', 'Sign out everywhere')}
+          </button>
+        </div>
+      </section>
+    )
   const nameOf = (id: string) => view.devices?.find((d) => d.id === id)?.name ?? id
   return (
     <section className="id-dashboard">
       <div className="id-row">
         <h1>{t('我的账号', 'My account')}</h1>
         <span className="badge">{nameOf(session.deviceId)}</span>
+        {boardLink}
+        {packingLink}
+        {store && manager && (
+          <button className="secondary" onClick={() => setTab('jobs')}>
+            {t('打印任务', 'Print jobs')}
+          </button>
+        )}
         <button type="button" className="secondary id-end" onClick={() => open({ kind: 'changePin' })}>
           {t('修改 PIN', 'Change PIN')}
         </button>
@@ -355,6 +441,11 @@ function Workspace({
               <History size={18} />
               {t('操作记录', 'Activity')}
             </button>
+            {store && (
+              <button type="button" aria-pressed={tab === 'kitchen'} onClick={() => setTab('kitchen')}>
+                {t('厨房配置', 'Kitchen setup')}
+              </button>
+            )}
             {tab === 'team' && (
               <>
                 {owner && (
@@ -374,6 +465,12 @@ function Workspace({
               </button>
             )}
           </div>
+          {tab === 'kitchen' && store && state.bearer && (
+            <KitchenConfigEditor token={state.bearer} t={t} />
+          )}
+          {tab === 'team' && store && state.bearer && (
+            <LegacyKitchen token={state.bearer} english={language === 'en'} />
+          )}
           {tab === 'team' &&
             employees.map((person) => {
               const editable = person.role !== 'owner' && (owner || person.role !== 'manager')
@@ -383,6 +480,11 @@ function Workspace({
                     <strong>{person.name}</strong> · {roleName(person.role, t)}
                     <br />
                     <small>{person.id}</small>
+                    {person.role === 'kitchen' && (
+                      <p className="id-pin-rules">
+                        {t('授权档口', 'Authorized stations')} · {person.stations?.join(' / ')}
+                      </p>
+                    )}
                   </div>
                   <span className="badge">
                     {!person.active

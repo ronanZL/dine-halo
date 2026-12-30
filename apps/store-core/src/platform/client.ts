@@ -31,6 +31,8 @@ export function connect(
   })
   function call(job: Extract<Job, { kind: 'identity' }>): Promise<IdentityReply>
   function call(job: StoreJob): Promise<StoreReply>
+  function call(job: { kind: 'claimPrint' }): Promise<{ id: string; body: string } | null>
+  function call(job: Extract<Job, { kind: 'finishPrint' }>): Promise<true>
   function call(job: Extract<Job, { kind: 'contact' }>): Promise<ContactResult>
   function call(job: { kind: 'archive' }): Promise<SettingsHistory>
   function call(job: { kind: 'state' }): Promise<State>

@@ -226,10 +226,89 @@ for (const committed of [true, false]) {
     },
   )
 }
+test('M6 D06 · one pending payment across two tables is reviewed once', async ({
+  page,
+  station,
+}, info) => {
+  const api = (path: string) => new URL('/api/' + path, station).toString()
+  const ownerToken = async () => {
+    const session = await page.request.post(api('identity'), {
+      headers: { 'x-command-id': randomUUID() },
+      data: { v: 1, action: 'login', pin: '0358' },
+    })
+    return 'Bearer ' + (await session.json()).token
+  }
+  const headers = { authorization: await ownerToken(), 'x-store-version': '1' }
+  async function command(kind: string, fields: object = {}) {
+    const response = await page.request.post(api('commands'), {
+      headers: { ...headers, 'x-command-id': randomUUID() },
+      data: { commandId: randomUUID(), kind, ...fields },
+    })
+    const result = await response.json()
+    expect(result.ok, kind + ' ' + result.error?.code).toBe(true)
+    return result.result
+  }
+  const dayId = (await command('openDay')).entityId
+  const targets = []
+  const bills = []
+  for (const tableId of ['A03', 'A04']) {
+    const orderId = (await command('seat', { dayId, tableId, guests: 1 })).entityId
+    const { portionId } = await command('add', {
+      dayId,
+      orderId,
+      version: 1,
+      code: 'T01',
+      choices: [],
+      revision: 1,
+    })
+    await command('send', { dayId, orderId, version: 2, portionIds: [portionId] })
+    targets.push({ orderId, version: 3 })
+    bills.push({ portionIds: [portionId] })
+  }
+  await command('saveSplit', { dayId, targets, confirm: true, bills })
+  const state = async () => (await page.request.get(api('state'), { headers })).json()
+  const [plan] = (await state()).splits
+  const { paymentId } = await command('payBills', {
+    dayId,
+    planId: plan.id,
+    quote: plan.quote,
+    billIds: plan.bills.map((b: { id: string }) => b.id),
+    tendered: 500,
+  })
+  const { login, button } = terminal(page)
+  await login('3851')
+  await button('异常交易核对').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('listitem')).toHaveCount(1)
+  for (const text of ['A03', 'A04', '$5.00', '周店主']) await expect(dialog).toContainText(text)
+  await button('核实回执').click()
+  await expect(dialog.getByRole('status')).toContainText(paymentId)
+  await page.screenshot({ path: info.outputPath('receipt-split.png') })
+  // Switching employees on this device invalidates the original owner's session.
+  headers.authorization = await ownerToken()
+  const after = await state()
+  expect(after.settlements).toHaveLength(1)
+  expect(after.closing.pending).toHaveLength(1)
+})
+test('M6 receipt lookup · empty list and read-only advanced lookup', async ({ page, station }, info) => {
+  await expect(page).toHaveURL(station)
+  const { button, login } = terminal(page)
+  await login('3851')
+  await button('异常交易核对').click()
+  await expect(page.getByText('当前没有待核实交易')).toBeVisible()
+  await expect(page.getByLabel('命令号')).not.toBeVisible()
+  await page.screenshot({ path: info.outputPath('receipt-empty.png') })
+  await button('高级查询').click()
+  await page.getByLabel('命令号').fill('fake-missing')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('未提交', { exact: true })).toBeVisible()
+  await button('高级查询').click()
+  await expect(page.getByText('未提交', { exact: true })).not.toBeVisible()
+})
 test('M5 D06 L02 · cash lock clears input, another cashier can only inspect original receipt', async ({
   page,
   station,
-}) => {
+}, info) => {
   await expect(page).toHaveURL(station)
   await order(page)
   const { button, login } = terminal(page)
@@ -247,8 +326,15 @@ test('M5 D06 L02 · cash lock clears input, another cashier can only inspect ori
   await login('3851')
   await expect(button('用原命令重试')).toHaveCount(0)
   await expect(button('核对原结果')).toHaveCount(0)
-  await button('核实交易').click()
-  await button('查看回执').click()
+  await button('异常交易核对').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('A03')
+  await expect(dialog).toContainText('$12.95')
+  await expect(dialog).toContainText('周店主')
+  await expect(dialog.locator('time')).toHaveText(/\d+:\d+/)
+  await expect(dialog).not.toContainText(attempts[0]!)
+  await page.screenshot({ path: info.outputPath('receipt-pending.png') })
+  await button('核实回执').click()
   await expect(page.getByText(/已提交/)).toBeVisible()
   await page.keyboard.press('F12')
   await login('0358')
@@ -490,7 +576,8 @@ for (const scenario of ['stale', 'demote', 'disable']) {
           await expect(cashier.button('现金结账')).toHaveCount(0)
         }
         if (pending) {
-          await owner.button('核实交易').click()
+          await owner.button('异常交易核对').click()
+          await owner.button('高级查询').click()
           await page.getByLabel('命令号').fill(attempts[0]!)
           await page.route('**/api/receipt', (r) => r.abort(), { times: 1 })
           await owner.button('查询回执').click()

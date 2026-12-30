@@ -12,7 +12,7 @@
 .identity button:not(.primary, .secondary) {
   color: var(--green);
 }
-.identity :is(input:not([type='checkbox']), select) {
+.identity :is(input:not([type='checkbox']), select, textarea) {
   width: 100%;
   min-height: 46px;
   padding: 8px 12px;
@@ -141,12 +141,29 @@
 .id-pair-help b {
   color: var(--green);
 }
-.identity .id-form input[aria-invalid='true'] {
+.identity .id-form [aria-invalid='true'] {
   border-color: #aa3c12;
 }
-.id-form #pin-error {
+.id-form [role='alert'] {
   color: #963306;
   font-weight: 600;
+}
+.id-stations {
+  margin-block: auto;
+  gap: 22px;
+}
+.id-stations ul {
+  list-style: none;
+  padding: 0;
+}
+.id-stations li {
+  padding: 12px 18px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--green);
+  background: var(--pale);
+  border-radius: 10px;
+  max-width: 100%;
 }
 .id-banner {
   padding: 12px 24px;

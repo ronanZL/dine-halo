@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { Selectable } from 'kysely'
 import { validEmployeeCommand, validEmployeeContact } from '@dinehalo/contracts'
 import type { OrderId } from '@dinehalo/domain-primitives'
 import type { DB, Tx, Schema } from '../../platform/schema.ts'
@@ -6,7 +7,7 @@ import { requireRule } from '../../platform/errors.ts'
 import { canInitiate, claimsIdentity } from '../access/index.ts'
 import { attempt, identityKey, paired } from '../sessions/index.ts'
 
-type Employee = Schema['employees']
+type Employee = Selectable<Schema['employees']>
 type Current = { actor: Employee; device: Schema['identity_devices'] }
 type Route = 'command' | 'contact'
 type Scope = 'manager' | 'assistance' | 'receiver' | 'restock'
@@ -44,7 +45,7 @@ function describe(current: Current, route: unknown, input: unknown, scopes: unkn
   if (
     route === 'contact' &&
     validEmployeeContact(bound) &&
-    current.actor.role !== 'server' &&
+    canInitiate({ role: current.actor.role, active: !!current.actor.active }, 'cash') &&
     'orderId' in bound &&
     scopes.length === 1 &&
     scopes[0] === 'manager'
@@ -72,7 +73,14 @@ function describe(current: Current, route: unknown, input: unknown, scopes: unkn
 }
 
 async function authorized(tx: Tx, request: Request, employee: Employee) {
-  if (!employee.active || employee.temporary || !employee.pin) return false
+  if (
+    !employee.active ||
+    employee.temporary ||
+    !employee.pin ||
+    employee.role === 'kitchen' ||
+    employee.role === 'expo'
+  )
+    return false
   for (const scope of request.scopes) {
     if (scope === 'receiver') {
       if (request.receiver !== employee.id) return false

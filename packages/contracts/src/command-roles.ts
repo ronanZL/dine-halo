@@ -1,7 +1,7 @@
 import type { EmployeeRole } from './identity.ts'
 import type { Command } from './index.ts'
 
-const rank = { server: 0, cashier: 1, manager: 2, owner: 3 } as const
+const rank = { kitchen: -1, expo: -1, server: 0, cashier: 1, manager: 2, owner: 3 } as const
 // Initiation only. Object ownership, assistance and approvals remain separate checks.
 const minimum = {
   payBills: 'cashier',

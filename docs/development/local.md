@@ -4,7 +4,13 @@
 
 ## M5 营业试用
 
-[同源网页与营业试用](m5-accounts.md)使用 DINEHALO_ENV=store。独立账号模式使用 identity。另见[离线部署](m5-deployment.md)。当前迁移至 018_identity，原 M4 交易开发库与 M5 身份试用库分离。首次升级前停服备份，保管匹配的身份与联系方式密钥。不得把开发库用于故障注入。
+[同源网页与营业试用](m5-accounts.md)使用 DINEHALO_ENV=store。独立账号模式使用 identity。另见[离线部署](m5-deployment.md)。当前从 018_identity 经 019_kitchen 升级至 020_dispatch，原 M4 交易开发库与 M5 身份试用库分离。首次升级前停服备份，保管匹配的身份与联系方式密钥。不得把开发库用于故障注入。
+
+## M6 升级与复跑
+
+按[厨房岗位与旧任务核实](m6-identity.md)升级并刷新终端。核对原员工、配对、未结单、已付未取、改退、封存和旧回执。升级登记失败须回滚后向前重试，不支持自动降级。新交易产生后不得覆盖旧库。按原准备步骤复跑 M4、M5，M6 新增独立配对厨房屏和升级副本，使用根目录 pnpm check 全量验证。
+
+按[厨房操作指南](m6-kitchen.md)配置虚构档口。营业模式下，原 M5 取餐用例先完成制作并逐项核对，日结遇到改退时经理核对最新清单。禁止删减旧交易、权限和封存断言。专项可在构建后执行 `pnpm exec playwright test m62-config.spec.ts m63-board.spec.ts m65-pack.spec.ts m54-lock.spec.ts --output=.local/test/m6-ui`。模拟晚市通过 `pnpm exec node tooling/m5/dinner.mjs` 复核进程中断前后的制作及收据。两轮 L2 和合流 L3 的证据、未测范围和计数见[批次记录](m6-plan.md)。
 
 ## M4 及后续版本的回归
 

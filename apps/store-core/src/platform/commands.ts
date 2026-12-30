@@ -5,6 +5,7 @@ import { Rejected, requireRule } from './errors.ts'
 import type { DB, Tx } from './schema.ts'
 import { dispatch } from '../dispatch.ts'
 import { watchEarlierOrders } from '../modules/dining/index.ts'
+import { syncKitchen, receiptJobs, guardPickup, confirmCarry } from '../modules/kitchen/index.ts'
 
 function audit(c: Command, requestId: string, at: string) {
   return {
@@ -75,12 +76,16 @@ export async function execute(
       if (prev.result) return JSON.parse(prev.result) as Receipt
       await beforeWrite?.(tx)
       const refreshFloor = await watchEarlierOrders(tx, c)
+      if (authorize && c.kind === 'pickup') await guardPickup(tx, c, Date.parse(at))
       const { diningChange, portionChange, orderTransition, ...receipt } = await dispatch(
         tx,
         c,
         at,
         mode,
       )
+      if (authorize) await syncKitchen(tx, c, at)
+      if (authorize && c.kind === 'closeDay') await confirmCarry(tx, c, Date.parse(at))
+      if (authorize) await receiptJobs(tx, c, receipt, Date.parse(at))
       await refreshFloor?.()
       const detail = JSON.stringify({
         target,
@@ -152,6 +157,7 @@ export async function execute(
         code,
         requestId,
         ...(error instanceof Rejected && error.shortage ? { shortage: error.shortage } : {}),
+        ...(error instanceof Rejected && error.kitchen ? { kitchen: error.kitchen } : {}),
       },
     }
   }

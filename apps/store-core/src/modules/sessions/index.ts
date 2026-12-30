@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import type { Selectable } from 'kysely'
 import {
   defaultDevicePolicy,
   type DevicePolicy,
@@ -14,6 +15,7 @@ import {
   verifyWithLimit,
   IdentityDenied,
   manageEmployee,
+  stationScope,
   type PinLimits,
 } from '../identity/index.ts'
 
@@ -28,8 +30,9 @@ export type IdentityReply = { result: IdentityResult; secret?: string }
 type Success = Extract<IdentityResult, { ok: true }>
 const opaque = () => randomBytes(32).toString('base64url')
 type Device = Schema['identity_devices']
-type Employee = Schema['employees']
-const manager = (employee: Employee) => employee.role === 'manager' || employee.role === 'owner'
+type Employee = Selectable<Schema['employees']>
+const manager = (employee: Pick<Employee, 'role'>) =>
+  employee.role === 'manager' || employee.role === 'owner'
 type DeviceSettings = PinLimits & {
   station?: 'main' | 'secondary'
   lastSeen?: number
@@ -598,6 +601,7 @@ async function sessionView(tx: Tx, actor: Employee, device: Device, expiresAt: n
       employeeId: actor.id,
       displayName: actor.name,
       role: actor.role,
+      ...stationScope(actor),
       deviceId: device.id,
       idleSeconds: idleSeconds(device),
       policy: policy(device),
@@ -656,7 +660,7 @@ async function directory(tx: Tx, actor: Employee, now: number): Promise<Partial<
     .leftJoin('identity_sessions as s', (join) =>
       join.onRef('s.employee_id', '=', 'e.id').on('s.expires', '>', now),
     )
-    .select(['e.id', 'e.name', 'e.role', 'e.active', 'e.temporary', 's.device_id'])
+    .select(['e.id', 'e.name', 'e.role', 'e.stations', 'e.active', 'e.temporary', 's.device_id'])
     .orderBy('e.name')
     .execute()
   const devices = await tx.selectFrom('identity_devices').selectAll().execute()
@@ -680,11 +684,12 @@ async function directory(tx: Tx, actor: Employee, now: number): Promise<Partial<
       id: e.id,
       name: e.name,
       role: e.role,
+      ...stationScope(e),
       active: !!e.active,
       temporary: !!e.temporary,
       ...(e.device_id &&
       validDevices.has(e.device_id) &&
-      (actor.role === 'owner' || e.id === actor.id || e.role === 'server' || e.role === 'cashier')
+      (actor.role === 'owner' || e.id === actor.id || !manager(e))
         ? { deviceId: e.device_id }
         : {}),
     })),

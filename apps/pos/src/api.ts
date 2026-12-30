@@ -293,6 +293,7 @@ export function useStore(disconnected = false) {
           : station && body.error.code === 'FORBIDDEN'
             ? '没有操作权限'
             : messages[body.error.code]) +
+          (body.error.kitchen ? ' · ' + body.error.kitchen : '') +
           (shortage
             ? ' · ' +
               shortage.codes.join(' / ') +

@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { Socket } from 'node:net'
 import { fileURLToPath } from 'node:url'
-import type { IdentityResult, Result, State } from '@dinehalo/contracts'
+import type { IdentityResult, Result, State, WorkBoard } from '@dinehalo/contracts'
 import { initialize } from '../src/platform/database.ts'
 import { createServer } from '../src/server.ts'
 import { demoMenu } from '@dinehalo/pricing'
@@ -331,6 +331,24 @@ it('A02 A08 a cashier delivers a paid reservation without manager data or plaint
   const masked = JSON.stringify(await state(employee))
   expect(masked).not.toContain(phone)
   expect(masked).not.toContain(token)
+  const board = async () => (await post(owner, 'kitchen', { action: 'board' })).json<WorkBoard>().items
+  expect(await board()).toHaveLength(1)
+  expect(
+    (await command(cmd('pickup', { ...ref, version: 3, step: 'ready' }), employee)).json().error.code,
+  ).toBe('PICKUP_BLOCKED')
+  for (const operation of [
+    { action: 'work', step: 'complete' },
+    { action: 'pack', checked: true },
+  ]) {
+    const work = (await board())[0]!
+    const response = await post(owner, 'kitchen', {
+      ...operation,
+      commandId: randomUUID(),
+      workId: work.id,
+      version: work.version,
+    })
+    expect(response.statusCode, response.body).toBe(200)
+  }
   for (const [version, step] of [
     [3, 'ready'],
     [4, 'collect'],
@@ -440,7 +458,13 @@ it.each(['relaxed', 'tiered', 'strict'])(
     expect((await command(leave, employee)).json().error.code).toBe('APPROVAL_REQUIRED')
     await ok(leave, employee, await approve(employee, leave, managerPin))
     expect((await state()).dining?.sessions).toHaveLength(0)
-    await ok(cmd('closeDay', { dayId: ref.dayId }), manager)
+    const kitchen = (await state(manager)).closing!.kitchen!
+    expect(kitchen.notices.length).toBeGreaterThan(0)
+    expect((await state(employee)).closing?.kitchen).toBeUndefined()
+    expect((await command(cmd('closeDay', { dayId: ref.dayId }), manager)).json().error.code).toBe(
+      'KITCHEN_PENDING',
+    )
+    await ok(cmd('closeDay', { dayId: ref.dayId, kitchenReview: kitchen.token }), manager)
     expect((await state()).days[0]?.report).toMatchObject({ orders: 0, net: 0 })
   },
 )

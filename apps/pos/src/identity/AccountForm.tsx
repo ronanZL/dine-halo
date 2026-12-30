@@ -9,6 +9,8 @@ export function roleName(role: EmployeeRole, t: Labels) {
     manager: t('经理', 'Manager'),
     cashier: t('收银员', 'Cashier'),
     server: t('服务员', 'Server'),
+    kitchen: t('厨房', 'Kitchen'),
+    expo: t('出餐', 'Expo'),
   }[role]
 }
 export type FormChoice =
@@ -80,6 +82,8 @@ export function AccountForm({
   const sets = kind === 'reset' || kind === 'create'
   const [initial, setInitial] = useState(true)
   const [generated, setGenerated] = useState('')
+  const [kitchen, setKitchen] = useState(person?.role === 'kitchen')
+  const [stationIssue, setStationIssue] = useState('')
   const next: PinLength = kind === 'resize' ? (length === 4 ? 6 : 4) : length
   const reasons = {
     digits: t('只能使用数字 0–9', 'Use digits 0–9 only'),
@@ -143,6 +147,29 @@ export function AccountForm({
     }
     const adminData = { adminPin: read('adminPin'), reason: read('reason') }
     const role = read('role') as Exclude<EmployeeRole, 'owner'>
+    const stations = String(fields.get('stations') ?? '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (role === 'kitchen') {
+      const error =
+        !stations.length || stations.length > 32
+          ? t('请填写 1–32 个档口', 'Enter 1–32 stations')
+          : stations.some((s) => /\s/.test(s) || Array.from(s).length > 48)
+            ? t(
+                '档口代码最多 48 个字符，不能有空格',
+                'Use at most 48 characters per station, without spaces',
+              )
+            : new Set(stations).size !== stations.length
+              ? t('档口不可重复', 'Remove duplicate stations')
+              : ''
+      if (error) {
+        setStationIssue(error)
+        el.querySelector('textarea')?.focus()
+        return
+      }
+    }
+    const assignment = role === 'kitchen' ? ({ role, stations } as const) : { role }
     const action = (): Action => {
       switch (form.kind) {
         case 'setup':
@@ -156,7 +183,7 @@ export function AccountForm({
         case 'changePin':
           return { action: 'changePin', pin: read('pin'), ...pin }
         case 'create':
-          return { action: 'create', name, role, temporary: initial, ...pin, ...adminData }
+          return { action: 'create', name, ...assignment, temporary: initial, ...pin, ...adminData }
         case 'reset':
           return {
             action: 'reset',
@@ -166,7 +193,7 @@ export function AccountForm({
             ...adminData,
           }
         case 'update':
-          return { action: 'update', employeeId: form.person.id, name, role, ...adminData }
+          return { action: 'update', employeeId: form.person.id, name, ...assignment, ...adminData }
         case 'disable':
         case 'forceLogout':
           return { action: form.kind, employeeId: form.person.id, ...adminData }
@@ -263,12 +290,52 @@ export function AccountForm({
         {(kind === 'create' || kind === 'update') && (
           <label>
             {t('岗位', 'Role')}
-            <select name="role" defaultValue={person?.role ?? 'server'}>
+            <select
+              name="role"
+              defaultValue={person?.role ?? 'server'}
+              onChange={(event) => {
+                setKitchen(event.target.value === 'kitchen')
+                setStationIssue('')
+                clearError()
+              }}
+            >
               <option value="server">{roleName('server', t)}</option>
               <option value="cashier">{roleName('cashier', t)}</option>
+              <option value="kitchen">{roleName('kitchen', t)}</option>
+              <option value="expo">{roleName('expo', t)}</option>
               {owner && <option value="manager">{roleName('manager', t)}</option>}
             </select>
           </label>
+        )}
+        {(kind === 'create' || kind === 'update') && kitchen && (
+          <>
+            <label>
+              {t('授权档口', 'Authorized stations')}
+              <textarea
+                name="stations"
+                rows={3}
+                required
+                aria-describedby={stationIssue ? 'station-rules station-error' : 'station-rules'}
+                aria-invalid={!!stationIssue}
+                defaultValue={person?.stations?.join('\n')}
+                onChange={() => {
+                  setStationIssue('')
+                  clearError()
+                }}
+              />
+            </label>
+            <p className="id-pin-rules" id="station-rules">
+              {t(
+                '每行一个档口代码，最多 32 个。保存后员工需重新登录。',
+                'Enter one station code per line, up to 32. Staff must sign in again after changes.',
+              )}
+            </p>
+            {stationIssue && (
+              <p role="alert" id="station-error">
+                {stationIssue}
+              </p>
+            )}
+          </>
         )}
         {kind === 'changePin' && field('pin', t('当前 PIN', 'Current PIN'), length)}
         {sets && (

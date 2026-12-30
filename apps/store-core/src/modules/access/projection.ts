@@ -2,7 +2,7 @@ import type { EmployeeRole, State } from '@dinehalo/contracts'
 
 // Operational staff need today's orders and pending cash references for safe clearing.
 // Only cashiers also need paid, uncollected pickup orders carried from earlier days.
-export function filterState(state: State, role: EmployeeRole): State {
+export function filterState(state: State, role: Exclude<EmployeeRole, 'kitchen' | 'expo'>): State {
   if (role === 'manager' || role === 'owner') return state
   const current = state.days.find((day) => !day.closed)?.id
   const cashier = role === 'cashier'

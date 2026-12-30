@@ -91,7 +91,7 @@ async function snapshot(source, target) {
   try {
     assert.equal(db.pragma('integrity_check', { simple: true }), 'ok')
     assert.deepEqual(db.pragma('foreign_key_check'), [])
-    assert.equal(db.prepare('SELECT max(name) FROM kysely_migration').pluck().get(), '018_identity')
+    assert.equal(db.prepare('SELECT max(name) FROM kysely_migration').pluck().get(), '020_dispatch')
     if (target) await db.backup(target)
   } finally {
     db.close()

@@ -1,5 +1,15 @@
 # DineHalo 项目状态
 
+2026-12-30 · **M6 本机研发收尾完成**。用户已完成人工核验。补测跨桌分账待核查询，修复连续改菜后过期旧票仍可转印的问题。最终 L3 用时 476.1 秒，848 项测试和恢复、晚市演练通过，连续普通子阶段数 0。独立运行包、Windows 服务包已生成并校验，独立包重启后交付和日结通过。未安装 Windows 服务。真实打印、实体双机、断网断电及安装签收留至 L4，暂缓门店发布。[研发证据、包摘要与现场清单](development/m6-release.md) · [实施记录](development/m6-plan.md)。
+
+2026-12-30 · M6 人工验收调整「异常交易核对」。基于 6c801a5 和本树 M6 未提交代码，改动限 POS 导航、只读回执查询、翻译、M5 恢复专项和[验收说明](development/m6-manual.md)。使用已有收款与分账快照展示待核记录，不改收款、权限、事务或回执重放。Windows x64、Node 26.15.1、pnpm 10.34.10。按界面独立功能执行 L2，pnpm check:integration 用时 159.2 秒，静态检查、16 项 Node、455 项 Vitest、构建、52 项 Edge 和 M4 恢复通过。另跑 pnpm exec playwright test m54-recovery.spec.ts -g "empty list|D06"，四档 Edge 16 项通过，覆盖空清单、异人核实、停用和降权后查询、网络失败和不重收。未单独模拟跨桌分账异常，未重跑 L3 或现场 L4。日志 .local/test/m6-receipt-l2.log 和 .local/test/receipt-final.log。距上次 L3 连续普通子阶段数 1。
+
+2026-12-30 · M6.2–M6.6 已合流至本机工作树，营业模式接入 020_dispatch、实际送厨分单、打印队列与现金收据、厨显、改退、逐项核对、交付及跨日清单。虚构菜单初始为纯厨显「热档」。未指定收据设备时保留手动任务。[操作指南](development/m6-kitchen.md) · [自动化与现场范围](specs/m6-acceptance.md) · [实施记录](development/m6-plan.md)。本机 L3 已通过，521.0 秒，16 项 Node、455 项 Vitest、368 项 Edge 及恢复晚市演练通过。连续普通子阶段数 0。实体双机、打印机、断网断电、部署与 L4 待验，暂缓现场发布。
+
+2026-12-30 · [M6.1 厨房与出餐岗位](development/m6-identity.md)完成本机开发，019_kitchen 保留交易及身份数据，新增授权档口、岗位隔离、管理人员逐份核实旧任务。L3 全检通过，连续计数 0。[验证边界](specs/m6-acceptance.md#m61-验证入口) · [实施记录](development/m6-plan.md)。此节点仅核对授权范围。
+
+2026-12-30 · M6 厨房与出餐已逐项确认 [Q1–Q9](specs/m6.md)，整理了 [38 项验收](specs/m6-acceptance.md)和[分阶段计划](development/m6-plan.md)。M6.0 分单、打印重试和厨显纯规则已通过 L2，连续普通子阶段计数 1。此节点只验证纯规则。
+
 2026-12-30 · M5 本机研发收尾，人工审核完成。补测后修复了降权人员被原收款待核记录阻塞的问题，最终 L3 全量通过，独立运行包与 Windows 服务包已重建。保留按首页恢复默认和逐台配置，不做设备用途模板。[验收与发布记录](development/m5-release.md)列明未覆盖分支，L4 现场签收和远端 CI 未完成，暂缓门店发布。
 
 2026-12-30 · 已采用[分级验证](development/ai-workflow.md#分级验证)。[本机回归基线](development/m5-plan.md#2026-12-30-分级回归基线)中 L2 用时 2 分 5 秒，L3 用时 4 分 53 秒。最新分阶段耗时见下方实施记录。

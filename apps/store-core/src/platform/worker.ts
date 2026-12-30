@@ -11,6 +11,8 @@ import { runStore, type StoreJob, type StoreReply } from './store.ts'
 import { createApprovals } from '../modules/approval/index.ts'
 import { execute } from './commands.ts'
 import { snapshot } from '../queries.ts'
+import { claimJob, finishJob, recoverSending } from '../modules/kitchen/index.ts'
+import type { Outcome } from './printing.ts'
 import {
   initializeIdentity,
   prepareSessionLookup,
@@ -18,6 +20,8 @@ import {
   type IdentityReply,
 } from '../modules/sessions/index.ts'
 export type Job =
+  | { kind: 'claimPrint' }
+  | { kind: 'finishPrint'; id: string; outcome: Outcome; detail: string }
   | IdentityJob
   | StoreJob
   | { kind: 'contact'; input: ContactRequest; requestId: string }
@@ -26,7 +30,16 @@ export type Job =
   | { kind: 'state' | 'close' | 'health' }
 export type Reply = {
   id: number
-  value?: SettingsHistory | State | Result | ContactResult | IdentityReply | true | StoreReply
+  value?:
+    | SettingsHistory
+    | State
+    | Result
+    | ContactResult
+    | IdentityReply
+    | true
+    | StoreReply
+    | { id: string; body: string }
+    | null
   error?: string
 }
 const port = parentPort!
@@ -43,6 +56,7 @@ const approvals = lookup ? await createApprovals(db, workerData.path) : null
 if (lookup && !(await db.selectFrom('stores').select('id').executeTakeFirst()))
   await db.transaction().execute(seedDemo)
 const mode: ApprovalMode = workerData.approvalMode
+if (lookup) await db.transaction().execute(recoverSending)
 let queue = Promise.resolve()
 port.on('message', ({ job, id }: { job: Job; id: number }) => {
   // Do not interleave commands while Kysely yields between statements.
@@ -50,7 +64,13 @@ port.on('message', ({ job, id }: { job: Job; id: number }) => {
     .then(async () => {
       let value: Reply['value'] = true
       if (job.kind !== 'close' && !identity) await purge(db)
-      if (job.kind === 'store' && lookup && approvals) {
+      if (job.kind === 'claimPrint' && lookup) {
+        value = await db.transaction().execute((tx) => claimJob(tx, Date.now()))
+      } else if (job.kind === 'finishPrint' && lookup) {
+        await db
+          .transaction()
+          .execute((tx) => finishJob(tx, job.id, job.outcome, job.detail, Date.now()))
+      } else if (job.kind === 'store' && lookup && approvals) {
         if (job.route !== 'events') await purge(db)
         value = await runStore(db, lookup, job, mode, approvals)
       } else if (job.kind === 'identity') {

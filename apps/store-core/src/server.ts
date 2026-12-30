@@ -12,6 +12,8 @@ import {
   type IdentityInput,
 } from '@dinehalo/contracts'
 import { connect } from './platform/client.ts'
+import { startPrinting } from './platform/printing.ts'
+import { sendTicket } from './modules/kitchen/index.ts'
 import { pairingSeconds } from './modules/sessions/index.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -56,7 +58,17 @@ export async function createServer(config: {
     throw error
   }
   await app.register(websocket)
-  app.addHook('onClose', () => db.close())
+  const stop = config.store
+    ? startPrinting(
+        () => db.call({ kind: 'claimPrint' }),
+        sendTicket,
+        (id, outcome, detail) => db.call({ kind: 'finishPrint', id, outcome, detail }),
+      )
+    : undefined
+  app.addHook('onClose', async () => {
+    await stop?.()
+    await db.close()
+  })
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-request-id', req.id)
     // Demo identities are valid only on the local development listener.
@@ -203,12 +215,21 @@ export async function createServer(config: {
             input: req.body,
             requestId: req.id,
           })
-          if (route === 'command' && status === 200) await refresh(true)
+          if (
+            (route === 'command' ||
+              (route === 'kitchen' &&
+                req.body &&
+                typeof req.body === 'object' &&
+                'commandId' in req.body)) &&
+            status === 200
+          )
+            await refresh(true)
           return reply.code(status).send(body)
         },
       })
     }
     endpoint('/api/state', 'state', 'GET')
+    endpoint('/api/kitchen', 'kitchen', 'POST')
     endpoint('/api/settings/history', 'archive', 'GET')
     endpoint('/api/commands', 'command', 'POST')
     endpoint('/api/receipt', 'receipt', 'POST')

@@ -162,9 +162,14 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
           {translate('设置')}
         </button>
         {station && station.session.role !== 'server' && (
-          <button disabled={offline || busy || !!uncertain} onClick={() => showReceipts(true)}>
-            <ReceiptText size={22} />
-            {translate('核实交易')}
+          <button
+            aria-label={translate('异常交易核对')}
+            title={translate('异常交易核对')}
+            disabled={offline || busy || !!uncertain}
+            onClick={() => showReceipts(true)}
+          >
+            <ReceiptText size={22} className="shrink-0" />
+            {translate('异常核对')}
           </button>
         )}
         <div className="mt-auto grid justify-items-center gap-1 pb-5 text-sm">
@@ -215,6 +220,22 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
           </div>
         </header>
         <Feedback api={api} />
+        {station && state.kitchenAlerts && (
+          <div role="status" className="row bg-orange-50 px-6 py-2">
+            <strong className="warning">
+              {translate('厨房')} · {translate('预警')} {state.kitchenAlerts.warning} ·{' '}
+              {translate('超时')} {state.kitchenAlerts.overdue} · {translate('改退')}{' '}
+              {state.kitchenAlerts.notices} · {translate('打印异常')} {state.kitchenAlerts.printing}
+            </strong>
+            <button
+              className="secondary"
+              disabled={offline || busy || !!uncertain}
+              onClick={() => station.manage()}
+            >
+              {translate('查看厨房')}
+            </button>
+          </div>
+        )}
         {state.settings?.[0]?.data.rules.some((r) => r.productId === '') && (
           <div role="alert" className="row bg-orange-50 px-6 py-2">
             <strong className="warning">

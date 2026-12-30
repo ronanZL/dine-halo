@@ -43,7 +43,7 @@ it('A11 resolves linked split targets, paginates tied timestamps and refuses raw
 it('A11 combines business and staff events, filters by service date and participants, and redacts fields', async () => {
   const db = await initialize(':memory:', true)
   try {
-    await sql`INSERT INTO employees VALUES ('emp','Lee','cashier',1,0,'secret-hash'),('boss','Lin','manager',1,0,'other-secret')`.execute(
+    await sql`INSERT INTO employees(id,name,role,active,temporary,pin) VALUES ('emp','Lee','cashier',1,0,'secret-hash'),('boss','Lin','manager',1,0,'other-secret')`.execute(
       db,
     )
     await sql`INSERT INTO identity_devices VALUES ('front','Front Desk','secret-device','{}')`.execute(

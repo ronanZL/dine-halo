@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { DayMetrics, Day, OrderView, State } from '@dinehalo/contracts'
 import { PaymentTrail } from './Collections.tsx'
 import { waitingSessions } from './Groups.tsx'
-import { dishName } from './preferences.ts'
+import { dishName, usePreferences } from './preferences.ts'
 import { t as translate } from './translate.ts'
 import { activeOrder, labels, money, Modal, orderLabel, time, useNav } from './ui.tsx'
 import type { Store } from './api.ts'
@@ -111,6 +111,20 @@ export function Closing({
 }) {
   const [revision, preview] = useState(state.closing?.revision)
   const [reviewed, review] = useState(false)
+  const [reviewedToken, setReviewedToken] = useState<string>()
+  const kitchen = state.closing?.kitchen
+  const { language } = usePreferences()
+  const label = (zh: string, en: string) => (language === 'en' ? en : translate(zh))
+  const statusNames = new Map([
+    ['pending', label('待发', 'Pending')],
+    ['sending', label('发送中', 'Sending')],
+    ['unsent', label('未发', 'Unsent')],
+    ['unknown', label('结果待查', 'Unknown')],
+    ['expired', label('已过期', 'Expired')],
+    ['stopped', label('已停发', 'Stopped')],
+    ['acknowledged', label('已确认待处理', 'Awaiting action')],
+    ['unacknowledged', label('未确认', 'Unacknowledged')],
+  ])
   const stale = revision !== state.closing?.revision
   const open = state.orders.filter((o) => o.dayId === active.id && activeOrder(o))
   const waiting = waitingSessions(state)
@@ -140,6 +154,7 @@ export function Closing({
               api.clear()
               preview(state.closing?.revision)
               review(false)
+              setReviewedToken(undefined)
             }}
           >
             {translate('重新核对')}
@@ -174,6 +189,56 @@ export function Closing({
         </p>
       )}
       {clearAction}
+      {kitchen && (
+        <section className="review my-3 break-all">
+          <h3>{label('厨房跨日核对', 'Kitchen carryover')}</h3>
+          {(
+            [
+              [label('打印待处理', 'Print jobs'), kitchen.printing],
+              [label('改退提醒', 'Changes and voids'), kitchen.notices],
+              [label('升级前待核实', 'Pre-upgrade tasks'), kitchen.legacy],
+            ] as const
+          ).map(
+            ([name, items]) =>
+              items.length > 0 && (
+                <details key={name} open>
+                  <summary className="cursor-pointer py-3 font-bold">
+                    {name} · {items.length}
+                  </summary>
+                  <ul className="max-h-44 overflow-auto">
+                    {items.map((item, i) => {
+                      const [state, ...details] = item.split(' · ')
+                      return (
+                        <li className="py-1" key={i}>
+                          {[statusNames.get(state!) ?? state, ...details].join(' · ')}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </details>
+              ),
+          )}
+          <p>
+            {label(
+              '跨日后继续处理，旧票不自动补发。',
+              'Open items carry forward. Old tickets will not print automatically.',
+            )}
+          </p>
+          <label className="flex items-center gap-3 py-4 cursor-pointer">
+            <input
+              type="checkbox"
+              className="size-6 accent-teal-700"
+              checked={!stale && reviewedToken === kitchen.token}
+              disabled={blocked || stale}
+              onChange={(event) => setReviewedToken(event.target.checked ? kitchen.token : undefined)}
+            />
+            {label(
+              '已核对厨房待办，确认跨日',
+              'I reviewed the outstanding kitchen items and confirm carryover',
+            )}
+          </label>
+        </section>
+      )}
       {pending && !open.length && revision !== undefined && (
         <label className="flex items-center gap-3 py-4 cursor-pointer">
           <input
@@ -199,13 +264,19 @@ export function Closing({
       </p>
       <button
         className="primary w-full"
-        disabled={blocked || stale || (pending && (!reviewed || revision === undefined))}
+        disabled={
+          blocked ||
+          stale ||
+          (!!kitchen && reviewedToken !== kitchen.token) ||
+          (pending && (!reviewed || revision === undefined))
+        }
         onClick={() =>
           void api.submit({
             kind: 'closeDay',
             dayId: active.id,
             ...(revision !== undefined ? { revision } : {}),
             ...(carry.length ? { carry: carry.map((o) => o.id) } : {}),
+            ...(kitchen ? { kitchenReview: kitchen.token } : {}),
             ...(waiting.length
               ? { clear: waiting.map(({ sessionId, version }) => ({ sessionId, version })) }
               : {}),

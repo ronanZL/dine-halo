@@ -1,6 +1,6 @@
 import { Type as T, type Static } from 'typebox'
 
-export type EmployeeRole = 'server' | 'cashier' | 'manager' | 'owner'
+export type EmployeeRole = 'server' | 'cashier' | 'manager' | 'owner' | 'kitchen' | 'expo'
 export type PinLength = 4 | 6
 export type DevicePolicy = {
   events: string[]
@@ -34,6 +34,7 @@ export type SessionView = {
   employeeId: string
   displayName: string
   role: EmployeeRole
+  stations?: string[]
   deviceId: string
   expiresAt: number
   idleSeconds?: number
@@ -48,7 +49,20 @@ const pin = PinLoginSchema.properties.pin
 const name = T.String({ minLength: 1, maxLength: 48, pattern: '\\S' })
 const reason = T.String({ minLength: 1, maxLength: 160, pattern: '\\S' })
 const newPin = { newPin: pin, confirm: pin }
-const role = T.Union([T.Literal('manager'), T.Literal('cashier'), T.Literal('server')])
+const role = T.Union([
+  T.Literal('manager'),
+  T.Literal('cashier'),
+  T.Literal('server'),
+  T.Literal('expo'),
+])
+const kitchen = {
+  role: T.Literal('kitchen'),
+  stations: T.Array(T.String({ minLength: 1, maxLength: 48, pattern: '^\\S+$' }), {
+    minItems: 1,
+    maxItems: 32,
+    uniqueItems: true,
+  }),
+}
 const admin = { ...header, reason, adminPin: pin }
 const setPin = { ...newPin, temporary: T.Boolean() }
 const seconds = T.Union([
@@ -97,7 +111,9 @@ export const IdentitySchema = T.Union([
   T.Object({ ...header, action: T.Literal('login'), pin }, strict),
   T.Object({ ...header, action: T.Literal('changePin'), pin, ...newPin }, strict),
   T.Object({ ...admin, action: T.Literal('create'), name, role, ...setPin }, strict),
+  T.Object({ ...admin, action: T.Literal('create'), name, ...kitchen, ...setPin }, strict),
   T.Object({ ...admin, action: T.Literal('update'), employeeId: id, name, role }, strict),
+  T.Object({ ...admin, action: T.Literal('update'), employeeId: id, name, ...kitchen }, strict),
   T.Object({ ...admin, action: T.Literal('reset'), employeeId: id, ...setPin }, strict),
   T.Object(
     { ...admin, action: T.Union([T.Literal('disable'), T.Literal('forceLogout')]), employeeId: id },
@@ -140,6 +156,7 @@ export type EmployeeView = {
   id: string
   name: string
   role: EmployeeRole
+  stations?: string[]
   active: boolean
   temporary: boolean
   deviceId?: string

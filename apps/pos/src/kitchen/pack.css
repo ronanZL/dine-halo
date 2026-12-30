@@ -1,0 +1,31 @@
+.pack-search {
+  flex: 1 1 280px;
+  max-width: 430px;
+}
+.pack-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.pack-line > div {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 180px;
+}
+.pack-line strong {
+  font-size: 18px;
+}
+.pack-order small {
+  color: #415856;
+  overflow-wrap: anywhere;
+}
+.pack-order p {
+  line-height: 1.45;
+}
+.pack-line button {
+  min-width: 116px;
+  max-width: 100%;
+}

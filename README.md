@@ -1,5 +1,7 @@
 # DineHalo · 北美中餐 POS
 
+**M6 厨房与出餐 · 本机验收**　[研发收尾、运行包与 L4 清单](docs/development/m6-release.md)　[分厨、打印、厨显、核对和日结](docs/development/m6-kitchen.md) · [岗位与升级](docs/development/m6-identity.md) · [总体规格](docs/specs/m6.md) · [验收](docs/specs/m6-acceptance.md) · [实施记录](docs/development/m6-plan.md)。升级至 020_dispatch 前停服并一致备份。营业模式发布打印设备后会真实发送。实体设备和现场恢复待验，暂缓门店发布。
+
 **M5 身份与门店营业 · 本机试用**　[启动、首次创建店主与换机验证](docs/development/m5-accounts.md) · [总体规格](docs/specs/m5.md) · [验收](docs/specs/m5-acceptance.md) · [实施进度](docs/development/m5-plan.md) · [签收记录](docs/development/m5-release.md)。该入口支持配对、岗位授权、逐笔批准、收现和回执核实。下方默认交易演示仍用 M4 身份。
 
 面向北美中餐馆的本地优先收银系统。[M1](docs/specs/m1.md) 已在 Windows 上用真实 API 与 SQLite 验证松庭小馆 Pine Garden 的堂食现金闭环，仅供本机开发演示。[M2](docs/specs/m2.md) 已通过[原 16 个场景](docs/specs/m2.md#m26-本机验收记录)及 [M2.7 新增的 5 项验收](docs/specs/m2.md#m27-按份暂缓恢复与立即叫起)，支持按份编辑、暂缓与叫起、分批送厨、已送改退、演示审批、共享库存和整单现金结账。详见[开发计划](docs/development/m2-plan.md)和[复跑步骤](docs/development/local.md#复跑-m27)。入口见[项目状态](docs/project-status.md)、[研发里程碑与首店验收](docs/roadmap.md)、[开发指南](docs/development/local.md)。

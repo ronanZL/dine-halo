@@ -90,6 +90,7 @@ function terminal(pin, role) {
   return {
     identity,
     state: (url) => request(url, 'state'),
+    kitchen: (url, action) => request(url, 'kitchen', { action }),
     submit: async (url, input) => (await request(url, 'commands', input)).result,
     async login(url) {
       token = undefined
@@ -123,6 +124,7 @@ async function dinner() {
   const owner = terminal('0582', 'owner')
   const cashier = terminal('9083', 'cashier')
   let close, cash, paid, sent, tasks
+  let work, jobs
   await host(run, 'before', async (url) => {
     await owner.identity(url, 'setup', { name: 'Demo Pine', newPin: '0582', confirm: '0582' })
     const main = await owner.login(url)
@@ -162,6 +164,14 @@ async function dinner() {
     tasks = ready.tasks
     assert.deepEqual(tasks.map((t) => t.portionId).sort(), [...portionIds].sort())
     assert.ok(tasks.every((t) => t.commandId === sent.commandId))
+    work = (await owner.kitchen(url, 'board')).items
+    assert.deepEqual([...new Set(work.map((w) => w.portionId))].sort(), [...portionIds].sort())
+    assert.ok(work.every((w) => w.progress === 'pending' && w.body.mode === 'display'))
+    jobs = (await owner.kitchen(url, 'jobs')).jobs
+    assert.deepEqual(
+      jobs.map((j) => [j.kind, j.status]),
+      [['receipt', 'manual']],
+    )
     const clear = sessions(ready)
     assert.equal(clear.length, 1)
     close = command('closeDay', { dayId, revision: ready.closing.revision, clear })
@@ -177,6 +187,8 @@ async function dinner() {
     assert.deepEqual(sessions(open), close.clear)
     assert.equal(open.closing.revision, close.revision)
     assert.deepEqual(open.tasks, tasks)
+    assert.deepEqual((await owner.kitchen(url, 'board')).items, work)
+    assert.deepEqual((await owner.kitchen(url, 'jobs')).jobs, jobs)
     console.log('PASS L08 local before dispatch, no receipt, table and open batch intact')
     await assert.rejects(owner.submit(url, close), { name: 'TypeError' })
   })
@@ -204,6 +216,9 @@ async function dinner() {
     assert.deepEqual([r.metrics.guests, r.metrics.payments, r.metrics.checks], [2, 1, 1])
     assert.deepEqual(sessions(sealed), [])
     assert.deepEqual(sealed.tasks, tasks)
+    assert.deepEqual((await owner.kitchen(url, 'jobs')).jobs, jobs)
+    assert.deepEqual((await owner.kitchen(url, 'board')).items, [])
+    console.log('PASS E06 component snapshots and one receipt survived Store Core restarts')
     for (const { commandId } of [sent, cash, close])
       assert.equal(
         sealed.audit.filter((a) => a.commandId === commandId && a.outcome === 'success').length,

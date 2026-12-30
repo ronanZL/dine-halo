@@ -6,6 +6,7 @@ export async function serviceStaff(tx: Tx) {
   const employees = await tx
     .selectFrom('employees')
     .select(['id', 'name', 'active'])
+    .where('role', 'not in', ['kitchen', 'expo'])
     .orderBy('name')
     .orderBy('id')
     .execute()
@@ -23,6 +24,7 @@ async function activeRole(tx: Tx, id: string | null) {
       .selectFrom('employees')
       .select('role')
       .where('id', '=', id)
+      .where('role', 'not in', ['kitchen', 'expo'])
       .where('active', '=', 1)
       .executeTakeFirst()
   )?.role
@@ -42,6 +44,7 @@ export async function canApprove(
     .selectFrom('employees')
     .select('role')
     .where('id', '=', approver)
+    .where('role', 'not in', ['kitchen', 'expo'])
     .where('active', '=', 1)
     .where('temporary', '=', 0)
     .executeTakeFirst()

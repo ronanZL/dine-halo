@@ -2,7 +2,7 @@ import { mayInitiateCommand } from '@dinehalo/contracts'
 import type { Command, ContactRequest, EmployeeRole } from '@dinehalo/contracts'
 export { filterState } from './projection.ts'
 
-const rank = { server: 0, cashier: 1, manager: 2, owner: 3 } as const
+const rank = { kitchen: -1, expo: -1, server: 0, cashier: 1, manager: 2, owner: 3 } as const
 
 type Employee = { active: boolean; role: EmployeeRole }
 
@@ -50,6 +50,7 @@ export function authorizeEntry(
   if ('payload' in entry && claimsIdentity(entry.payload)) return 'clientIdentity'
   switch (entry.route) {
     case 'state':
+      return rank[employee.role] >= rank.server ? 'ok' : 'forbidden'
     case 'events':
       return 'ok'
     case 'archive':

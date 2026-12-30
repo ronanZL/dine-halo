@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import type { Selectable } from 'kysely'
 import type { IdentityError, IdentityInput, PinLength, TemporaryPin } from '@dinehalo/contracts'
 import type { Schema, Tx } from '../../platform/schema.ts'
 import { pendingReceipts } from '../business-day/index.ts'
 import { checkNewPin, generateTemporaryPin, pinReservedUntil } from './pin.ts'
 
-type Employee = Schema['employees']
+type Employee = Selectable<Schema['employees']>
 type Digest = (pin: string) => string
 type Managed = { target: string; detail: string; temporaryPins?: TemporaryPin[] }
 
@@ -26,8 +27,13 @@ function auditDetail(fields: object) {
   )
 }
 
-function auditProfile({ name, role, active, temporary }: Employee) {
-  return { name, role, active, temporary }
+export function stationScope({ role, stations }: Pick<Employee, 'role' | 'stations'>) {
+  return role === 'kitchen' ? { stations: JSON.parse(stations) as string[] } : {}
+}
+
+function auditProfile(employee: Employee) {
+  const { name, role, active, temporary } = employee
+  return { name, role, active, temporary, ...stationScope(employee) }
 }
 
 async function revoke(tx: Tx, id: string) {
@@ -155,6 +161,7 @@ export async function manageEmployee(
       id: randomUUID(),
       name: input.name.trim(),
       role: input.role,
+      stations: JSON.stringify(input.role === 'kitchen' ? input.stations : []),
       active: 1,
       temporary: Number(input.temporary),
       pin,
@@ -176,7 +183,12 @@ export async function manageEmployee(
   let next = old
   switch (input.action) {
     case 'update':
-      next = { ...old, name: input.name.trim(), role: input.role }
+      next = {
+        ...old,
+        name: input.name.trim(),
+        role: input.role,
+        stations: JSON.stringify(input.role === 'kitchen' ? input.stations : []),
+      }
       break
     case 'disable':
       requireAccess(old.pin, 'CONFLICT')
@@ -201,10 +213,11 @@ export async function manageEmployee(
   if (next !== old)
     await tx
       .updateTable('employees')
-      .set({ ...auditProfile(next), pin: next.pin })
+      .set({ ...auditProfile(next), stations: next.stations, pin: next.pin })
       .where('id', '=', old.id)
       .execute()
-  if (input.action !== 'update' || old.role !== next.role) await revoke(tx, old.id)
+  if (input.action !== 'update' || old.role !== next.role || old.stations !== next.stations)
+    await revoke(tx, old.id)
   return {
     target: old.id,
     detail: auditDetail({

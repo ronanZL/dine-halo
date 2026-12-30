@@ -1,3 +1,5 @@
+import * as dispatch from './migrations/020-dispatch.ts'
+import * as kitchen from './migrations/019-kitchen.ts'
 import * as identity from './migrations/018-identity.ts'
 import * as settlements from './migrations/017-settlements.ts'
 import * as splits from './migrations/016-splits.ts'
@@ -55,6 +57,8 @@ export async function initialize(path: string, identityOnly = false) {
             '016_splits': splits,
             '017_settlements': settlements,
             '018_identity': identity,
+            '019_kitchen': kitchen,
+            '020_dispatch': dispatch,
           }
         },
       },
