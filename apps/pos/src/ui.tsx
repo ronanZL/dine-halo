@@ -29,6 +29,10 @@ export const useNav = create<Navigation>((set) => ({
 export const money = (n: number) => '$' + Math.floor(n / 100) + '.' + String(n % 100).padStart(2, '0')
 export { clockText as time } from './preferences.ts'
 export const labels: Record<Action, string> = {
+  takePayment: '混合收款',
+  adjustPayment: '调整付款',
+  paymentDevice: '刷卡机设置',
+  paymentReview: '查单核对',
   settings: '修改门店设置',
   contact: '联系方式访问',
   pickup: '取餐处理',
@@ -191,6 +195,7 @@ export function Modal({
         <Dialog.Content className="modal" aria-describedby={undefined}>
           <div className="row">
             <Dialog.Title>{title}</Dialog.Title>
+            {api.state?.m7?.simulation && <span className="badge warning">{translate('模拟支付')}</span>}
             {api.station && (
               <>
                 <button

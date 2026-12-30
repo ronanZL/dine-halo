@@ -35,10 +35,13 @@ export async function createServer(config: {
   approvalMode?: ApprovalMode
   identityOnly?: boolean
   store?: boolean
+  simulation?: boolean
   webRoot?: string | undefined
   tls?: { authority: string; cert: Buffer; key: Buffer }
 }) {
   if (config.store && config.identityOnly) throw Error('Conflicting store modes')
+  if (config.simulation && (!config.store || config.tls))
+    throw Error('Simulation requires a local store')
   const web = config.store && config.webRoot ? terminalFiles(config.webRoot) : undefined
   const tls = config.tls
   if (tls && !config.store) throw Error('TLS requires store mode')
@@ -50,7 +53,13 @@ export async function createServer(config: {
     logController: new Fastify.LogController({ disableRequestLogging: true }),
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false } },
   })
-  const db = connect(config.dbPath, config.approvalMode, config.identityOnly, config.store)
+  const db = connect(
+    config.dbPath,
+    config.approvalMode,
+    config.identityOnly,
+    config.store,
+    config.simulation,
+  )
   try {
     await db.call({ kind: 'health' })
   } catch (error) {
@@ -61,14 +70,16 @@ export async function createServer(config: {
   const stop = config.store
     ? startPrinting(
         () => db.call({ kind: 'claimPrint' }),
-        sendTicket,
+        config.simulation ? async () => ({ outcome: 'submitted', detail: 'M7 simulation' }) : sendTicket,
         (id, outcome, detail) => db.call({ kind: 'finishPrint', id, outcome, detail }),
       )
     : undefined
   app.addHook('onClose', async () => {
+    await stopChannel?.()
     await stop?.()
     await db.close()
   })
+  let stopChannel: (() => Promise<void>) | undefined
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-request-id', req.id)
     // Demo identities are valid only on the local development listener.
@@ -138,6 +149,36 @@ export async function createServer(config: {
     const subscribers = new Set<(notify: boolean, login?: Login) => Promise<void>>()
     const refresh = async (notify: boolean, login?: Login) =>
       Promise.all([...subscribers].map((check) => check(notify, login)))
+    if (config.simulation) {
+      // One operation at a time, including recovery on startup. Never enqueue
+      // another poll until the last response has arrived.
+      let closed = false
+      let timer: ReturnType<typeof setTimeout>
+      let running: Promise<void>
+      async function poll() {
+        let delay = 500
+        try {
+          if (await db.call({ kind: 'pollChannel' })) {
+            delay = 50
+            await refresh(true)
+          }
+        } catch {
+          app.log.error('Simulated payment reconciliation interrupted')
+          delay = 3000
+        } finally {
+          if (!closed)
+            timer = setTimeout(() => {
+              running = poll()
+            }, delay).unref()
+        }
+      }
+      running = poll()
+      stopChannel = async () => {
+        closed = true
+        clearTimeout(timer)
+        await running
+      }
+    }
     app.post<{ Body: IdentityInput }>(
       '/api/identity',
       {

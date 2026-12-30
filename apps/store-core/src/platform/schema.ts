@@ -22,6 +22,8 @@ import type {
   EmployeeRole,
 } from '@dinehalo/contracts'
 export interface Schema {
+  m7_config: { key: string; value: string }
+  m7_ops: { id: string; body: string }
   kitchen_config: { id: number; version: number; body: string }
   kitchen_work: {
     id: string

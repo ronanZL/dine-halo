@@ -1,3 +1,5 @@
+import { PaymentCenter } from './Payments.tsx'
+import { closingIssues, local, signed, statusName } from './payments.ts'
 import { ReceiptLookup } from './identity/ReceiptLookup.tsx'
 import { AuditSearch } from './identity/AuditSearch.tsx'
 import * as Dialog from '@radix-ui/react-dialog'
@@ -53,6 +55,7 @@ function Clock({ zone }: { zone: string }) {
   )
 }
 export function App({ disconnected = false }: { disconnected?: boolean }) {
+  const [payments, showPayments] = useState(false)
   const [receipts, showReceipts] = useState(false)
   usePreferences()
   const [settings, openSettings] = useState(false)
@@ -68,15 +71,18 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
     if (!api.recovered) return
     const { command, receipt } = api.recovered
     if (api.station) {
+      showPayments(false)
       setManage(false)
       openSettings(false)
       showReceipts(false)
     }
     setPay(undefined)
     setNotice(
-      labels[command.kind] +
-        '已确认' +
-        (receipt.change === undefined ? '' : ' · 找零 ' + money(receipt.change)),
+      command.kind === 'takePayment' || command.kind === 'adjustPayment'
+        ? receipt.entityId
+        : labels[command.kind] +
+            '已确认' +
+            (receipt.change === undefined ? '' : ' · 找零 ' + money(receipt.change)),
     )
     if (command.kind === 'pickup') go('pickup')
     else if (
@@ -101,6 +107,7 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
       </div>
     )
   const day = state.days.find((d) => !d.closed)
+  const recent = state.m7?.ops.find((o) => o.id === notice)
   const order = state.orders.find((o) => o.id === orderId && activeOrder(o))
   function navigate(target: typeof page) {
     if (useNav.getState().guard?.() === false) return
@@ -182,6 +189,7 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
         </div>
       </nav>
       <main>
+        {payments && state.m7 && <PaymentCenter api={api} close={() => showPayments(false)} />}
         {receipts && <ReceiptLookup api={api} close={() => showReceipts(false)} />}
         {settings && <SettingsPanel api={api} close={() => openSettings(false)} />}
         {manage && <Management api={api} close={() => setManage(false)} />}
@@ -195,6 +203,19 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
             </span>
           </div>
           <div className="flex items-center gap-5">
+            {state.m7 && (
+              <button
+                className={state.m7.simulation ? 'badge warning m7-access' : 'badge m7-access'}
+                aria-label={state.m7.simulation ? translate('模拟支付') : local('收款管理', 'Payments')}
+                onClick={() => {
+                  api.clear()
+                  showPayments(true)
+                }}
+              >
+                {state.m7.simulation ? translate('模拟支付') : local('收款管理', 'Payments')}{' '}
+                {closingIssues(state.m7.ops).length || ''}
+              </button>
+            )}
             <span className={offline ? 'warning' : 'online'}>
               {translate(offline ? '主机失联' : busy ? '提交中…' : '主机在线')}
             </span>
@@ -253,7 +274,17 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
         {notice && (
           <div role="status" className="notice row">
             <span>
-              <Check className="inline" /> {translate(notice)}
+              <Check className="inline" />{' '}
+              {recent
+                ? (recent.method === 'cash' ? translate('现金') : translate('模拟支付')) +
+                  ' · ' +
+                  statusName(recent.status) +
+                  ' · ' +
+                  signed(recent.amount) +
+                  (recent.method === 'cash'
+                    ? ' · ' + translate('找零') + ' ' + money(recent.change)
+                    : '')
+                : translate(notice)}
             </span>
             <button onClick={() => setNotice('')}>{translate('完成')}</button>
           </div>

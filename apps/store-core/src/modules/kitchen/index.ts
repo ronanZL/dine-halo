@@ -9,7 +9,7 @@ export { claimJob, finishJob, recoverSending } from './spool.ts'
 export { sendTicket } from './device.ts'
 export { workBoard } from './board.ts'
 export { printBoard } from './print-admin.ts'
-export { receiptJobs } from './receipts.ts'
+export { receiptJobs, paymentSlip } from './receipts.ts'
 export { packBoard, guardPickup } from './packing.ts'
 export { carryPreview, confirmCarry } from './carry.ts'
 

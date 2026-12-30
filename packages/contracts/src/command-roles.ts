@@ -4,6 +4,10 @@ import type { Command } from './index.ts'
 const rank = { kitchen: -1, expo: -1, server: 0, cashier: 1, manager: 2, owner: 3 } as const
 // Initiation only. Object ownership, assistance and approvals remain separate checks.
 const minimum = {
+  takePayment: 'cashier',
+  adjustPayment: 'cashier',
+  paymentDevice: 'manager',
+  paymentReview: 'cashier',
   payBills: 'cashier',
   assignPending: 'cashier',
   notePaid: 'cashier',

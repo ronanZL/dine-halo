@@ -1,3 +1,5 @@
+import { Operation, PaymentSummary } from './Payments.tsx'
+import { mixedReceipt, signed } from './payments.ts'
 import { Closing, BatchReport } from './Closing.tsx'
 import { t as translate } from './translate.ts'
 import { useState } from 'react'
@@ -200,6 +202,16 @@ export function Records({
             />
           </div>
           {(view !== '订单历史' || serial.trim()) &&
+            state.m7?.ops
+              .filter(
+                (o) =>
+                  !o.legacy &&
+                  [o.id, o.paymentId, o.settlementId, ...o.shares.map((s) => s.billId)].some((id) =>
+                    id?.includes(serial.trim()),
+                  ),
+              )
+              .map((op) => <Operation key={op.id} op={op} state={state} />)}
+          {(view !== '订单历史' || serial.trim()) &&
             receipts.map((r) =>
               view === '账单历史' ? (
                 r.bills.map((b) => <PaymentTrail key={b.id} state={state} receipt={r} billId={b.id} />)
@@ -209,7 +221,7 @@ export function Records({
             )}
           {view !== '订单历史' &&
             results
-              .filter((o) => o.payment)
+              .filter((o) => o.payment && !mixedReceipt(state, o.payment.id))
               .map((o) => (
                 <article className="review break-all" key={o.id}>
                   <b>
@@ -364,7 +376,12 @@ export function Records({
                   {translate('份')}
                 </p>
               )}
-              {o.payment && (
+              {state.m7?.ops
+                .filter((op) => !op.legacy && op.orderIds.includes(o.id))
+                .map((op) => (
+                  <Operation key={op.id} op={op} state={state} />
+                ))}
+              {o.payment && !mixedReceipt(state, o.payment.id) && (
                 <div className="pt-4">
                   <p>
                     {translate('收款流水')} {o.payment.id} · {o.payment.at}
@@ -539,14 +556,16 @@ export function Records({
                 {translate('已结')}{' '}
                 {state.orders.filter((o) => o.dayId === active.id && o.status === 'paid').length}{' '}
                 {translate('单 · 净收')}{' '}
-                {money(
-                  sales.reduce((n, o) => n + o.payment!.paid, 0) +
-                    (state.settlements
-                      ?.filter((s) => s.dayId === active.id)
-                      .reduce((n, s) => n + s.paid, 0) ?? 0),
+                {signed(
+                  state.m7?.totals.net ??
+                    sales.reduce((n, o) => n + o.payment!.paid, 0) +
+                      (state.settlements
+                        ?.filter((s) => s.dayId === active.id)
+                        .reduce((n, s) => n + s.paid, 0) ?? 0),
                 )}{' '}
                 {translate('·\n                未结')} {open.length} {translate('单')}
               </p>
+              {state.m7 && <PaymentSummary totals={state.m7.totals} simulation={state.m7.simulation} />}
               {clearAction}
               {open.map((o) => (
                 <button key={o.id} className="secondary mt-3 mr-3" onClick={() => go('floor', o.id)}>
@@ -587,9 +606,13 @@ export function Records({
                       净销售: money(d.report.subtotal),
                       税额: money(d.report.tax),
                       应收: money(d.report.due),
-                      收到现金: money(d.report.tendered),
-                      找零: money(d.report.change),
-                      现金净收: money(d.report.net),
+                      ...(!d.report.m7
+                        ? {
+                            收到现金: money(d.report.tendered),
+                            找零: money(d.report.change),
+                            现金净收: money(d.report.net),
+                          }
+                        : {}),
                     }).map(([title, v]) => (
                       <div key={title}>
                         <small>{translate(title)}</small>
@@ -597,6 +620,14 @@ export function Records({
                       </div>
                     ))}
                   </div>
+                  {d.report.m7 && (
+                    <PaymentSummary totals={d.report.m7} simulation={!!state.m7?.simulation} />
+                  )}
+                  {state.m7?.ops
+                    .filter((op) => !op.legacy && op.dayId === d.id)
+                    .map((op) => (
+                      <Operation key={op.id} state={state} op={op} />
+                    ))}
                   {d.report.metrics && (
                     <BatchReport metrics={d.report.metrics} state={state} zone={zone(d.id)} />
                   )}

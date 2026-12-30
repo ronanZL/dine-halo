@@ -1,6 +1,9 @@
 import type { OrderId, Version } from '@dinehalo/domain-primitives'
 import {
   settle,
+  paymentCommand,
+  guardPaymentEdit,
+  hasPaymentLock,
   notePaid,
   changeLimit,
   finishPaid,
@@ -62,6 +65,13 @@ export async function dispatch(
     c.kind === 'clearVacancy'
   )
     return manageGroups(tx, day.id, c, at)
+  if (
+    c.kind === 'takePayment' ||
+    c.kind === 'adjustPayment' ||
+    c.kind === 'paymentDevice' ||
+    c.kind === 'paymentReview'
+  )
+    return paymentCommand(tx, day.id, c, at)
   if (c.kind === 'saveSplit' || c.kind === 'resetSplit') return editSplit(tx, c)
   if (c.kind === 'payBills' || c.kind === 'assignPending') return settle(tx, day.id, c, at)
   if (c.kind === 'notePaid') return notePaid(tx, day.id, c, at)
@@ -70,13 +80,14 @@ export async function dispatch(
     const current = await tx
       .selectFrom('orders as o')
       .innerJoin('sessions as s', 's.id', 'o.session_id')
-      .innerJoin('paid_lines as pl', 'pl.order_id', 'o.id')
+      .leftJoin('paid_lines as pl', 'pl.order_id', 'o.id')
       .where('s.day_id', '=', day.id)
       .where('o.id', '=', id)
       .where('o.status', '=', 'sent')
-      .select(['o.session_id', 'o.version'])
+      .select(['o.session_id', 'pl.bill_id', 'o.version'])
       .executeTakeFirst()
     requireRule(current && current.version === c.version, 'VERSION_CONFLICT')
+    requireRule(current.bill_id || (await hasPaymentLock(tx, id)), 'PAID_LOCK')
     const other = await tx
       .selectFrom('orders')
       .where('session_id', '=', current.session_id)
@@ -146,6 +157,7 @@ export async function dispatch(
     await book(tx, created.entityId, day.id, c.mode, c.reservation, at)
     return created
   }
+  await guardPaymentEdit(tx, c)
   const result = await updateOrder(tx, c, day.id, at, mode)
   await syncCollection(tx, c, at)
   if (c.kind === 'cash' && 'change' in result && typeof result.change === 'number')

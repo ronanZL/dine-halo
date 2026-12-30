@@ -5,6 +5,8 @@ import type { Command, Result, State, ApprovalMode } from '@dinehalo/contracts'
 import { initContacts, purge, accessContact, contactsEnabled } from './contacts.ts'
 import type { ContactRequest, ContactResult } from '@dinehalo/contracts'
 import { initialize } from './database.ts'
+import { attachSimulation, checkSimulationPath } from './simulation.ts'
+import { recoverQueued, processChannel } from '../modules/billing/index.ts'
 import { acquireStoreInstance } from './store-instance.ts'
 import { seedDemo } from './demo.ts'
 import { runStore, type StoreJob, type StoreReply } from './store.ts'
@@ -20,6 +22,7 @@ import {
   type IdentityReply,
 } from '../modules/sessions/index.ts'
 export type Job =
+  | { kind: 'pollChannel' }
   | { kind: 'claimPrint' }
   | { kind: 'finishPrint'; id: string; outcome: Outcome; detail: string }
   | IdentityJob
@@ -36,7 +39,7 @@ export type Reply = {
     | Result
     | ContactResult
     | IdentityReply
-    | true
+    | boolean
     | StoreReply
     | { id: string; body: string }
     | null
@@ -45,7 +48,11 @@ export type Reply = {
 const port = parentPort!
 const secured = workerData.identityOnly || workerData.store
 const releaseInstance = workerData.store ? acquireStoreInstance(workerData.path) : undefined
+if (workerData.simulation && (!workerData.store || workerData.identityOnly))
+  throw Error('Simulation requires store mode')
+checkSimulationPath(workerData.path, workerData.simulation)
 const db = await initialize(workerData.path, secured)
+const lab = workerData.simulation ? await attachSimulation(db, workerData.path) : undefined
 if (!workerData.identityOnly || (await db.selectFrom('contact_store').select('id').executeTakeFirst())) {
   await initContacts(db, workerData.path)
   if (secured && !contactsEnabled()) throw Error('Missing or invalid contact key')
@@ -57,6 +64,7 @@ if (lookup && !(await db.selectFrom('stores').select('id').executeTakeFirst()))
   await db.transaction().execute(seedDemo)
 const mode: ApprovalMode = workerData.approvalMode
 if (lookup) await db.transaction().execute(recoverSending)
+if (lab) await db.transaction().execute(recoverQueued)
 let queue = Promise.resolve()
 port.on('message', ({ job, id }: { job: Job; id: number }) => {
   // Do not interleave commands while Kysely yields between statements.
@@ -64,7 +72,9 @@ port.on('message', ({ job, id }: { job: Job; id: number }) => {
     .then(async () => {
       let value: Reply['value'] = true
       if (job.kind !== 'close' && !identity) await purge(db)
-      if (job.kind === 'claimPrint' && lookup) {
+      if (job.kind === 'pollChannel' && lab) {
+        value = await processChannel(db, lab)
+      } else if (job.kind === 'claimPrint' && lookup) {
         value = await db.transaction().execute((tx) => claimJob(tx, Date.now()))
       } else if (job.kind === 'finishPrint' && lookup) {
         await db
@@ -82,6 +92,7 @@ port.on('message', ({ job, id }: { job: Job; id: number }) => {
       if (job.kind === 'archive') value = await db.transaction().execute(settingsArchive)
       if (job.kind === 'state') value = await db.transaction().execute((tx) => snapshot(tx, mode))
       if (job.kind === 'close') {
+        lab?.close()
         await db.destroy()
         releaseInstance?.()
       }

@@ -1,3 +1,5 @@
+import { MixedPayment } from './Payments.tsx'
+import { currentCharges, unresolved as pendingOp, local } from './payments.ts'
 import { t as translate } from './translate.ts'
 import { clockText, primaryName, secondaryName, dishName } from './preferences.ts'
 import { DishGrid, Options } from './Dishes.tsx'
@@ -168,9 +170,18 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
   const [discount, setDiscount] = useState(false)
   const [splitting, setSplitting] = useState(false)
   const plan = planFor(state, order.id)
+  const [mix, mixed] = useState(false)
+  const charges = currentCharges(state, order.id)
+  const paymentLock = charges.some(
+    (o) =>
+      o.planId === order.check?.id || plan?.bills.some((b) => o.shares.some((s) => s.billId === b.id)),
+  )
   const pendingCash = api.pendingOrders.includes(order.id)
   const stopCash =
-    pendingCash || !!order.splitPaid || (!!plan && (!plan.confirmed || plan.orderIds.length > 1))
+    pendingCash ||
+    paymentLock ||
+    !!order.splitPaid ||
+    (!!plan && (!plan.confirmed || plan.orderIds.length > 1))
   const [reviewed, review] = useState(false)
 
   const [replaces, setReplaces] = useDraft('replacement', '')
@@ -222,7 +233,7 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
       o.id !== order.id &&
       (o.status === 'draft' || o.status === 'sent'),
   )
-  const addon = !!order.splitPaid && order.portions.some((p) => p.whole)
+  const addon = paymentLock || (!!order.splitPaid && order.portions.some((p) => p.whole))
   const blocked =
     !!session &&
     api.actor !== order.server &&
@@ -404,7 +415,7 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
           {api.station?.session.role !== 'server' && plan && state.settlements && (
             <button
               className="primary px-3"
-              disabled={!plan.confirmed || !plan.quote || unresolved}
+              disabled={paymentLock || !plan.confirmed || !plan.quote || unresolved}
               onClick={() => {
                 api.clear()
                 pay(plan)
@@ -412,6 +423,28 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
             >
               {translate('按账收款')}
             </button>
+          )}
+          {hasBill && state.m7 && api.station?.session.role !== 'server' && (
+            <>
+              <button
+                className="secondary"
+                disabled={
+                  pendingCash ||
+                  unresolved ||
+                  !!(plan && (!plan.confirmed || !plan.quote)) ||
+                  (!plan && waiting)
+                }
+                onClick={() => {
+                  api.clear()
+                  mixed(true)
+                }}
+              >
+                {translate('混合收款')}
+              </button>
+              {mix && (
+                <MixedPayment api={api} order={order} notify={notify} close={() => mixed(false)} />
+              )}
+            </>
           )}
           {hasBill && modern && (
             <button className="secondary" disabled={pendingCash} onClick={() => setDiscount(true)}>
@@ -422,6 +455,14 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
             {translate('共')} {count} {translate('份 · 未送')} {order.unsentCount}
           </small>
         </div>
+        {paymentLock && (
+          <small className="warning">
+            {charges.some(pendingOp)
+              ? local('付款待查', 'Payment pending')
+              : local('部分已收', 'Partly paid')}{' '}
+            · {local('请从混合收款继续', 'Continue via Mixed payment')}
+          </small>
+        )}
         {plan && (
           <small className={stopCash ? 'warning' : 'online'}>
             {translate(splitStatus(plan))} · {plan.bills.length} {translate('账单')}

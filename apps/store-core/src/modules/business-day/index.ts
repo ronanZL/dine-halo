@@ -1,3 +1,4 @@
+import { effectiveTip, openOp, readOps, totals } from '../billing/index.ts'
 import { activeSettings } from '../settings/index.ts'
 import { sql } from 'kysely'
 import { catalog } from '../menu/index.ts'
@@ -61,6 +62,11 @@ export async function closeDay(
   if (revision !== undefined || clear || vacancies.length)
     requireRule(revision === (await closingRevision(tx, id)), 'VERSION_CONFLICT')
   requireRule(!(await pendingReceipts(tx, id)).length, 'UNFINISHED')
+  const ops = (await readOps(tx)).filter((o) => o.dayId === id)
+  const applied = ops.filter((o) => o.status === 'succeeded')
+  const charges = applied.filter((o) => o.action === 'charge')
+  const active = charges.filter((o) => !applied.some((a) => a.action === 'void' && a.paymentId === o.id))
+  requireRule(!ops.some(openOp) && active.every((o) => effectiveTip(ops, o) !== null), 'UNFINISHED')
   const cleared = clear
     ? (await clearTables(tx, id, { ...c, kind: 'clearTables', targets: clear }, at)).cleared
     : undefined
@@ -163,6 +169,7 @@ export async function closeDay(
       'u.collected',
       'u.name',
       'q.mode',
+      'p.id as paymentId',
       'p.tendered',
       'p.change',
       'p.paid',
@@ -225,6 +232,36 @@ export async function closeDay(
     due === sum('due') && due === report.net && report.net === report.tendered - report.change,
     'UNFINISHED',
   )
+  if (ops.length) {
+    const mirrors = new Set(charges.map((o) => o.settlementId))
+    const ordinary = [
+      ...payments.filter((p) => !mirrors.has(p.paymentId)),
+      ...receipts.filter((r) => !mirrors.has(r.id)),
+    ]
+    const old = (key: 'paid' | 'change' | 'tendered') => ordinary.reduce((n, p) => n + p[key], 0)
+    const m = totals(ops, id)
+    const principal = active.reduce((n, o) => n + o.shares.reduce((s, v) => s + v.principal, 0), 0)
+    requireRule(principal + old('paid') === due, 'UNFINISHED')
+    m.cash += old('paid')
+    m.tendered += old('tendered')
+    m.change += old('change')
+    m.net += old('paid')
+    requireRule(m.net === m.cash + m.card + m.tips - m.voids - m.refunds, 'UNFINISHED')
+    const simulated = await tx
+      .selectFrom('m7_config')
+      .select('value')
+      .where('key', '=', 'lab')
+      .executeTakeFirst()
+    if (simulated?.value === '1' || ops.some((o) => !o.legacy)) report.m7 = m
+    report.tendered = m.tendered
+    report.change = m.change
+    report.net = m.net
+    metrics.paymentIds = [
+      ...metrics.paymentIds.filter((p) => !mirrors.has(p)),
+      ...charges.map((o) => (o.legacy ? o.settlementId! : o.id)),
+    ]
+    metrics.payments = metrics.paymentIds.length
+  }
   await tx
     .updateTable('days')
     .set({ closed: at, report: JSON.stringify(report) })

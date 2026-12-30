@@ -1,0 +1,63 @@
+﻿.m7 {
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+.m7 input:not([type='checkbox']),
+.m7 select {
+  border: 1px solid #a6bcb6;
+  border-radius: 9px;
+  padding: 8px 12px;
+  background: white;
+  min-height: 46px;
+  max-width: 100%;
+}
+.m7 input:not(.cash, [type='checkbox']) {
+  width: min(340px, 100%);
+}
+.m7 label {
+  justify-content: space-between;
+}
+.m7 input[aria-invalid='true'] {
+  border-color: #ae4411;
+}
+.m7 .cash {
+  width: 144px;
+  text-align: right;
+  font-size: 20px;
+}
+.m7 summary {
+  cursor: pointer;
+  padding: 10px 0;
+  color: var(--green);
+}
+.m7-op,
+.m7-edit {
+  margin: 10px 0;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.m7-edit {
+  background: var(--wash);
+}
+.m7-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 14px;
+  padding: 12px 0;
+}
+.shell:has(.m7-access) header {
+  padding-inline: 12px;
+}
+.shell:has(.m7-access) header > div {
+  gap: 10px;
+}
+@media (max-width: 1200px) {
+  .shell:has(.m7-access) header .store-names .muted {
+    display: none;
+  }
+  .shell:has(.m7-access) header > div {
+    gap: 6px;
+  }
+}

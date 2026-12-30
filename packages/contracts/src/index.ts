@@ -1,7 +1,9 @@
 import { Type as T, type Static } from 'typebox'
 import { Value } from 'typebox/value'
 export * from './identity.ts'
+export * from './m7.ts'
 export * from './kitchen.ts'
+import type { M7State, M7Totals } from './m7.ts'
 import type { KitchenCarry } from './kitchen.ts'
 export * from './command-roles.ts'
 import type {
@@ -278,8 +280,67 @@ function commandSchema<
   const management = { ...base, ...authorization, revision: version }
   const late = { ...authorization, scope: T.Optional(T.String({ maxLength: 8192 })) }
   const grouped = { ...day, groupId: id, targets: groupTargets }
+  const scenario = T.Union([
+    T.Literal('success'),
+    T.Literal('decline'),
+    T.Literal('timeout'),
+    T.Literal('late'),
+    T.Literal('lost'),
+  ])
+  const shares = T.Array(
+    T.Object({ billId: id, principal: T.Integer({ minimum: 1, maximum: 99999999 }) }, strict),
+    { maxItems: 500 },
+  )
+  const amount = T.Integer({ minimum: 0, maximum: 99999999 })
   const selection = { ...day, planId: id, quote: T.String({ minLength: 1, maxLength: 512 }) }
   return T.Union([
+    T.Object(
+      {
+        ...selection,
+        kind: T.Literal('takePayment'),
+        method: T.Union([T.Literal('cash'), T.Literal('card')]),
+        shares,
+        tip: T.Union([amount, T.Null()]),
+        tendered: amount,
+        reviewed: T.Optional(T.Boolean()),
+        scenario,
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...day,
+        ...authorization,
+        kind: T.Literal('adjustPayment'),
+        paymentId: id,
+        revision: version,
+        action: T.Union([T.Literal('tip'), T.Literal('void'), T.Literal('refund')]),
+        shares,
+        tip: amount,
+        scenario,
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...day,
+        ...authorization,
+        kind: T.Literal('paymentReview'),
+        operationId: id,
+        result: T.Union([T.Literal('succeeded'), T.Literal('notApplied')]),
+      },
+      strict,
+    ),
+    T.Object(
+      {
+        ...day,
+        kind: T.Literal('paymentDevice'),
+        deviceId: id,
+        diningAfter: T.Boolean(),
+        quickAfter: T.Boolean(),
+      },
+      strict,
+    ),
     T.Object(
       {
         ...selection,
@@ -653,6 +714,7 @@ export type DayMetrics = {
   events: { kind: string; at: string; actor: string; terminal: string; detail: string }[]
 }
 export type Report = {
+  m7?: M7Totals
   metrics?: DayMetrics
   byService?: Record<QuickMode | 'table', number> & { pickup?: number }
   gross?: number
@@ -871,6 +933,7 @@ export type SplitPlan = {
   unassigned: string[]
 }
 export type State = {
+  m7?: M7State
   kitchenAlerts?: { warning: number; overdue: number; printing: number; notices: number }
   serviceStaff?: { id: string; name: string; active: boolean }[]
   settlements?: Settlement[]

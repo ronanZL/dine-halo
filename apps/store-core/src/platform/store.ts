@@ -182,7 +182,11 @@ export async function runStore(
       if (!event || event.kind === 'contact') return deny(503, 'UNAVAILABLE')
       const role = live.actor.role
       const own = live.actor.id === event.actor && canInitiate({ role, active: true }, event.kind)
-      const cash = role === 'cashier' && ['cash', 'payBills', 'confirmCash'].includes(event.kind)
+      const cash =
+        role === 'cashier' &&
+        ['cash', 'payBills', 'takePayment', 'adjustPayment', 'paymentReview', 'confirmCash'].includes(
+          event.kind,
+        )
       if (!own && !cash && role !== 'manager' && role !== 'owner') return deny(403)
       if (original) {
         if (!own) return deny(403)

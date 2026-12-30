@@ -1,5 +1,7 @@
 # DineHalo · 北美中餐 POS
 
+**M7 银行卡与小费 · [本地模拟试用](docs/development/m7-manual.md)**　[九项产品决策](docs/specs/m7.md) · [42 项验收场景](docs/specs/m7-acceptance.md) · [分阶段计划](docs/development/m7-plan.md)。在本树构建后运行 `node tooling/m7/start.mjs`，默认使用 [4370 端口](http://127.0.0.1:4370/)。模拟库独立，只用虚构资料，真实渠道另验。
+
 **M6 厨房与出餐 · 本机验收**　[研发收尾、运行包与 L4 清单](docs/development/m6-release.md)　[分厨、打印、厨显、核对和日结](docs/development/m6-kitchen.md) · [岗位与升级](docs/development/m6-identity.md) · [总体规格](docs/specs/m6.md) · [验收](docs/specs/m6-acceptance.md) · [实施记录](docs/development/m6-plan.md)。升级至 020_dispatch 前停服并一致备份。营业模式发布打印设备后会真实发送。实体设备和现场恢复待验，暂缓门店发布。
 
 **M5 身份与门店营业 · 本机试用**　[启动、首次创建店主与换机验证](docs/development/m5-accounts.md) · [总体规格](docs/specs/m5.md) · [验收](docs/specs/m5-acceptance.md) · [实施进度](docs/development/m5-plan.md) · [签收记录](docs/development/m5-release.md)。该入口支持配对、岗位授权、逐笔批准、收现和回执核实。下方默认交易演示仍用 M4 身份。

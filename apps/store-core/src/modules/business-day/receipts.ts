@@ -10,7 +10,7 @@ function tracked(tx: Tx, id: BusinessDayId) {
     .selectFrom('audit as a')
     .where('a.day_id', '=', id)
     .where('a.outcome', '=', 'success')
-    .where('a.kind', 'in', ['cash', 'payBills'])
+    .where('a.kind', 'in', ['cash', 'payBills', 'takePayment'])
     .where(sql<boolean>`json_extract(a.detail,'$.requireReceipt') = 1`)
 }
 export async function pendingReceipts(tx: Tx, id: BusinessDayId, sessions?: string[]) {
@@ -30,7 +30,7 @@ export async function pendingReceipts(tx: Tx, id: BusinessDayId, sessions?: stri
   if (sessions) {
     query = query.where(sql<boolean>`EXISTS (
  SELECT 1 FROM orders o WHERE o.session_id IN (${sql.join(sessions)}) AND
- (o.id=a.entity_id OR EXISTS (SELECT 1 FROM paid_lines l JOIN paid_bills b ON l.bill_id=b.bill_id WHERE l.order_id=o.id AND b.settlement_id=json_extract(a.detail,'$.paymentId'))))`)
+ (o.id=a.entity_id OR EXISTS(SELECT 1 FROM json_each(a.detail,'$.orderIds') j WHERE j.value=o.id) OR EXISTS (SELECT 1 FROM paid_lines l JOIN paid_bills b ON l.bill_id=b.bill_id WHERE l.order_id=o.id AND b.settlement_id=json_extract(a.detail,'$.paymentId'))))`)
   }
   return query
     .select([

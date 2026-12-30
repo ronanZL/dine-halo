@@ -219,6 +219,12 @@ export const traditional: Record<string, string> = {
   冲: '沖',
 }
 export const english: Record<string, string> = {
+  收款笔数: 'Payment count',
+  混合收款: 'Mixed payment',
+  调整付款: 'Adjust payment',
+  刷卡机设置: 'Reader settings',
+  查单核对: 'Verify payment',
+  模拟支付: 'Simulated payments',
   预警: 'Warning',
   超时: 'Overdue',
   打印异常: 'Print issues',

@@ -5,6 +5,9 @@ import { sql } from './harness.ts'
 export function restoreQualityFixture() {
   sql(`
     BEGIN IMMEDIATE;
+    DROP TABLE m7_ops;
+    DROP TABLE m7_config;
+    DELETE FROM kysely_migration WHERE name='021_payments';
     DROP TABLE kitchen_events;
     DROP TABLE kitchen_carry;
     DROP TABLE kitchen_handoffs;

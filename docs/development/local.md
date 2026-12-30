@@ -4,7 +4,13 @@
 
 ## M5 营业试用
 
-[同源网页与营业试用](m5-accounts.md)使用 DINEHALO_ENV=store。独立账号模式使用 identity。另见[离线部署](m5-deployment.md)。当前从 018_identity 经 019_kitchen 升级至 020_dispatch，原 M4 交易开发库与 M5 身份试用库分离。首次升级前停服备份，保管匹配的身份与联系方式密钥。不得把开发库用于故障注入。
+[同源网页与营业试用](m5-accounts.md)使用 DINEHALO_ENV=store。独立账号模式使用 identity。另见[离线部署](m5-deployment.md)。M6 从 018_identity 经 019_kitchen 升级至 020_dispatch，原 M4 交易开发库与 M5 身份试用库分离。首次升级前停服备份，保管匹配的身份与联系方式密钥。不得把开发库用于故障注入。
+
+## M7 升级与复跑
+
+当前版本迁移至 021_payments。首次升级前停服，一致备份门店库及配套身份和联系方式密钥。迁移登记和导入同一事务，失败回滚后修复重试。旧现金流水按原命令和分配建立索引，历史封存不重算，升级不生成渠道任务。无自动降级，产生新交易后不可用旧库覆盖。
+
+按[模拟门店操作指南](m7-manual.md)使用隔离环境，切勿把普通库和模拟库互换。运行时产物仅限本工作树。复跑用 `pnpm shared`、`pnpm --filter @dinehalo/store-core exec vitest run test/m7`、`pnpm build`、`pnpm exec playwright test m7-payment.spec.ts --output=.local/test/m7-edge`。批次交付按[验证记录](m7-plan.md)运行全量。
 
 ## M6 升级与复跑
 

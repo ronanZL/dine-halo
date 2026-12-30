@@ -1,6 +1,12 @@
-import type { OrderId, CheckId } from '@dinehalo/domain-primitives'
+import {
+  cents,
+  type OrderId,
+  type CheckId,
+  type PaymentId,
+  type TableId,
+} from '@dinehalo/domain-primitives'
 import { frozenCheckTotals, type PriceSnapshot } from '@dinehalo/pricing'
-import type { Tx } from '../../platform/schema.ts'
+import { newId, type Tx } from '../../platform/schema.ts'
 import { requireRule } from '../../platform/errors.ts'
 // The current order commands own one whole check. Never infer a target by
 // updating every check with the same originating order.
@@ -76,4 +82,72 @@ export async function syncShares(tx: Tx, orderId: OrderId, checkId: CheckId, due
       .insertInto('check_allocations')
       .values(shares.map((s) => ({ check_id: checkId, ...s })))
       .execute()
+}
+
+export async function recordWhole(
+  tx: Tx,
+  orderId: OrderId,
+  command: {
+    checkId: string
+    tendered: number
+    actor?: string
+    expectedCheck?: { version: number; due: number }
+  },
+  at: string,
+  tableId: TableId | null,
+) {
+  const { checkId, tendered, expectedCheck } = command
+  const check = await singleCheck(tx, orderId)
+  requireRule(check.id === checkId, 'INVALID_STATE')
+  requireRule(check.due > 0, 'INVALID_STATE')
+  if (expectedCheck)
+    requireRule(
+      check.version === expectedCheck.version && check.due === expectedCheck.due,
+      'VERSION_CONFLICT',
+    )
+  const lines = await tx
+    .selectFrom('items as i')
+    .innerJoin('portions as p', 'p.item_id', 'i.id')
+    .select(['p.status', 'p.total'])
+    .where('i.order_id', '=', orderId)
+    .execute()
+  requireRule(!lines.some((l) => l.status === 'unsent'), 'UNSENT')
+  requireRule(
+    lines.some((l) => l.status === 'sent'),
+    'INVALID_STATE',
+  )
+  requireRule(cents(tendered) >= check.due, 'INSUFFICIENT')
+  const change = cents(tendered - check.due)
+  const paymentId = newId<PaymentId>()
+  await tx
+    .insertInto('payments')
+    .values({
+      id: paymentId,
+      check_id: check.id,
+      method: 'cash',
+      paid: check.due,
+      change,
+      tendered,
+      at,
+    })
+    .execute()
+  await tx
+    .insertInto('payment_service')
+    .values({ payment_id: paymentId, table_id: tableId, collected_by: command.actor ?? 'Demo Lin' })
+    .execute()
+  await tx
+    .insertInto('payment_allocations')
+    .values({ payment_id: paymentId, check_id: check.id, amount: check.due })
+    .execute()
+  await tx
+    .updateTable('checks')
+    .set({ status: 'paid', version: check.version + 1 })
+    .where('id', '=', check.id)
+    .execute()
+  return {
+    change,
+    paymentId,
+    checkId: check.id,
+    settlements: [{ checkId: check.id, amount: check.due }],
+  }
 }

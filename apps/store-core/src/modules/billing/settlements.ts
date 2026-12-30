@@ -1,11 +1,11 @@
 import type { Command, Settlement, SplitBill, SplitPlan, SettledLine } from '@dinehalo/contracts'
-import type { BusinessDayId, OrderId, PaymentId, PortionId } from '@dinehalo/domain-primitives'
+import type { BusinessDayId, OrderId, PaymentId, PortionId, TableId } from '@dinehalo/domain-primitives'
 import type { ShareRule } from '@dinehalo/pricing'
 import { requireRule } from '../../platform/errors.ts'
 import { newId, type Tx } from '../../platform/schema.ts'
 import { afterOrder, locations } from '../dining/index.ts'
 import { advance, portions, splitState, writePlan } from './splits.ts'
-import { rotate } from './balances.ts'
+import { rotate, guardLegacyBills } from './balances.ts'
 import { verifyWholeCheck } from './whole.ts'
 
 type Action = Extract<Command, { kind: 'payBills' | 'assignPending' }>
@@ -98,6 +98,27 @@ export async function settlementState(tx: Tx) {
   }
 }
 
+export function fixedRules(bills: SplitBill[], portionIds: string[]) {
+  const residual: ShareRule[] = []
+  const free: string[] = []
+  for (const id of portionIds) {
+    const targets = bills.flatMap((b, bill) => {
+      const p = b.pieces?.find((l) => l.portionId === id)
+      return p && p.total > 0 ? [{ bill, value: p.total }] : []
+    })
+    if (targets.length) residual.push({ method: 'amounts', portionIds: [id], targets })
+    else if (bills.some((b) => b.pieces?.some((p) => p.portionId === id))) free.push(id)
+  }
+  // A fully discounted dish still carries gross and discount. Keep it
+  // within this scope on re-edit, never as a stand-alone zero cash rule.
+  if (free.length) {
+    const carrier = residual.sort((a, b) => b.targets.length - a.targets.length)[0]
+    requireRule(carrier, 'INVALID_SPLIT')
+    carrier.portionIds.push(...free)
+  }
+  return residual
+}
+
 // Remove the settled columns without rerounding a cent of another guest's bill.
 // If a rule lost one of its payers, the surviving per-portion amounts become fixed.
 function outstanding(plan: SplitPlan, bills: SplitBill[], orderIds: string[]): SplitPlan {
@@ -112,24 +133,7 @@ function outstanding(plan: SplitPlan, bills: SplitBill[], orderIds: string[]): S
       })
       continue
     }
-    const residual: ShareRule[] = []
-    const free: string[] = []
-    for (const id of r.portionIds) {
-      const targets = bills.flatMap((b, bill) => {
-        const p = b.pieces?.find((l) => l.portionId === id)
-        return p && p.total > 0 ? [{ bill, value: p.total }] : []
-      })
-      if (targets.length) residual.push({ method: 'amounts', portionIds: [id], targets })
-      else if (bills.some((b) => b.pieces?.some((p) => p.portionId === id))) free.push(id)
-    }
-    // A fully discounted dish still carries gross and discount. Keep it
-    // within this scope on re-edit, never as a stand-alone zero cash rule.
-    if (free.length) {
-      const carrier = residual.sort((a, b) => b.targets.length - a.targets.length)[0]
-      requireRule(carrier, 'INVALID_SPLIT')
-      carrier.portionIds.push(...free)
-    }
-    rules.push(...residual)
+    rules.push(...fixedRules(bills, r.portionIds))
   }
   return {
     id: plan.id,
@@ -177,7 +181,11 @@ export async function finishPaid(tx: Tx, id: OrderId, at: string) {
   return true
 }
 
-export async function settle(tx: Tx, day: BusinessDayId, c: Action, at: string) {
+async function loadSelection(
+  tx: Tx,
+  day: BusinessDayId,
+  c: Pick<Action, 'planId' | 'quote' | 'billIds'>,
+) {
   const plan = (await splitState(tx)).splits.find((p) => p.id === c.planId)
   requireRule(plan && plan.quote === c.quote, 'VERSION_CONFLICT')
   const ids = plan.orderIds as OrderId[],
@@ -196,6 +204,13 @@ export async function settle(tx: Tx, day: BusinessDayId, c: Action, at: string) 
     .select(['o.id', 'a.table_id', 'a.source'])
     .execute()
   requireRule(orders.length === ids.length, 'VERSION_CONFLICT')
+  return { tx, plan, ids, selected, bills, orders }
+}
+
+export async function settle(tx: Tx, day: BusinessDayId, c: Action, at: string) {
+  const selection = await loadSelection(tx, day, c)
+  const { plan, ids, bills } = selection
+  await guardLegacyBills(tx, ids, c.billIds)
   if (c.kind === 'assignPending') {
     const portionId = c.portionId as PortionId
     requireRule(
@@ -217,6 +232,21 @@ export async function settle(tx: Tx, day: BusinessDayId, c: Action, at: string) 
       diningChange: { billIds: c.billIds },
     }
   }
+  return postBills(tx, day, c, at, await inspect(selection))
+}
+
+export async function inspectBills(
+  tx: Tx,
+  day: BusinessDayId,
+  planId: string,
+  quote: string,
+  billIds: string[],
+) {
+  return inspect(await loadSelection(tx, day, { planId, quote, billIds }))
+}
+
+async function inspect(selection: Awaited<ReturnType<typeof loadSelection>>) {
+  const { tx, plan, ids, selected, bills, orders } = selection
   requireRule(plan.confirmed && !plan.unassigned.length, 'SPLIT_INCOMPLETE')
   requireRule(
     plan.pending.every((p) => p.billIds.length && !p.billIds.some((id) => selected.has(id))),
@@ -272,6 +302,20 @@ export async function settle(tx: Tx, day: BusinessDayId, c: Action, at: string) 
     bills.every((b) => b.total > 0),
     'INVALID_SPLIT',
   )
+  return { ...selection, details, paid }
+}
+
+export async function postBills(
+  tx: Tx,
+  day: BusinessDayId,
+  c: Pick<
+    Extract<Action, { kind: 'payBills' }>,
+    'commandId' | 'terminal' | 'tendered' | 'reviewed' | 'quote' | 'billIds'
+  > & { actor?: string },
+  at: string,
+  prepared: Awaited<ReturnType<typeof inspect>>,
+) {
+  const { plan, ids, selected, details, paid } = prepared
   requireRule(c.tendered >= paid, 'INSUFFICIENT')
   const change = c.tendered - paid
   await reviewChange(tx, change, c.reviewed)
@@ -308,7 +352,7 @@ export async function settle(tx: Tx, day: BusinessDayId, c: Action, at: string) 
           tax: l.tax,
           total: l.total,
           origin: l.origin,
-          table_id: l.tableId as (typeof orders)[number]['table_id'],
+          table_id: l.tableId as TableId,
         })),
       )
       .execute()

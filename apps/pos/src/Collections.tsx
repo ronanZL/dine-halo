@@ -1,3 +1,4 @@
+import { mixedReceipt } from './payments.ts'
 import { useRef, useState } from 'react'
 import type { State, SplitPlan, Settlement, OrderView } from '@dinehalo/contracts'
 import type { Store } from './api.ts'
@@ -6,7 +7,7 @@ import { primaryName } from './preferences.ts'
 import { t as translate } from './translate.ts'
 import './collections.css'
 
-function cashValue(v: string) {
+export function cashValue(v: string) {
   if (!/^\d{1,6}(\.\d{0,2})?$/.test(v)) return -1
   const [a, b = ''] = v.split('.')
   return Number(a) * 100 + Number(b.padEnd(2, '0'))
@@ -460,10 +461,12 @@ export function PaymentTrail({
             })}
           </div>
         ))}
-      <b>
-        {translate('交入现金')} {money(receipt.tendered)} · {translate('找零')} {money(receipt.change)} ·{' '}
-        {translate('净收')} {money(receipt.paid)}
-      </b>
+      {!mixedReceipt(state, receipt.id) && (
+        <b>
+          {translate('交入现金')} {money(receipt.tendered)} · {translate('找零')} {money(receipt.change)}{' '}
+          · {translate('净收')} {money(receipt.paid)}
+        </b>
+      )}
     </section>
   )
 }

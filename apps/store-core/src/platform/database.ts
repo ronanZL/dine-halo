@@ -1,3 +1,4 @@
+import * as payments from './migrations/021-payments.ts'
 import * as dispatch from './migrations/020-dispatch.ts'
 import * as kitchen from './migrations/019-kitchen.ts'
 import * as identity from './migrations/018-identity.ts'
@@ -59,6 +60,7 @@ export async function initialize(path: string, identityOnly = false) {
             '018_identity': identity,
             '019_kitchen': kitchen,
             '020_dispatch': dispatch,
+            '021_payments': payments,
           }
         },
       },

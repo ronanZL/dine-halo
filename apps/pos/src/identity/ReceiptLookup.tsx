@@ -1,4 +1,6 @@
-﻿import { useState } from 'react'
+import { Operation } from '../Payments.tsx'
+import { unresolved } from '../payments.ts'
+import { useState } from 'react'
 import type { Receipt } from '@dinehalo/contracts'
 import type { Store } from '../api.ts'
 import type { ReactNode } from 'react'
@@ -66,7 +68,14 @@ function ReceiptResult({ result, api }: { result: Result; api: Store }) {
               {t('对象')} · {value.result.entityId}
             </p>
           )}
-          {value.result.paymentId && <p>{t('请先核对实收现金，请勿重复收款')}</p>}
+          {api.state?.m7?.ops.some((o) => o.id === value.result.entityId && o.method === 'card') ? (
+            <Operation
+              op={api.state.m7.ops.find((o) => o.id === value.result.entityId)!}
+              state={api.state}
+            />
+          ) : (
+            value.result.paymentId && <p>{t('请先核对实收现金，请勿重复收款')}</p>
+          )}
         </>
       ) : (
         <strong>
@@ -94,7 +103,7 @@ export function ReceiptLookup({ api, close }: { api: Store; close: () => void })
   const local = [...new Set([...api.handoffIds, ...api.pendingCashCommands])].filter(
     (id) => !pending.some((p) => p.commandId === id),
   )
-  const count = pending.length + local.length
+  const count = pending.length + local.length + (api.state?.m7?.ops.filter(unresolved).length ?? 0)
   const blocked = busy || api.offline
   const valid = /^[a-zA-Z0-9_-]{1,64}$/.test(command.trim())
   async function verify(id: string, advanced = false) {
@@ -127,6 +136,9 @@ export function ReceiptLookup({ api, close }: { api: Store; close: () => void })
   return (
     <Modal title={t('异常交易核对')} api={api} close={close}>
       <section className="grid gap-4 pt-4">
+        {api.state?.m7?.ops.filter(unresolved).map((op) => (
+          <Operation key={op.id} state={api.state!} op={op} api={api} />
+        ))}
         {api.offline ? (
           <p role="alert">{t('连接中断后请重新查询')}</p>
         ) : count === 0 ? (

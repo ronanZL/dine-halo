@@ -83,7 +83,7 @@ async function resize(
     .selectFrom('audit')
     .select('day_id')
     .distinct()
-    .where('kind', 'in', ['cash', 'payBills'])
+    .where('kind', 'in', ['cash', 'payBills', 'takePayment'])
     .where('outcome', '=', 'success')
     .execute()
   for (const { day_id } of paidDays) {

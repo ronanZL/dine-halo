@@ -8,10 +8,11 @@ export function connect(
   approvalMode: ApprovalMode = 'relaxed',
   identityOnly = false,
   store = false,
+  simulation = false,
 ) {
   const ext = import.meta.filename.endsWith('.ts') ? 'ts' : 'js'
   const worker = new Worker(new URL('./worker.' + ext, import.meta.url), {
-    workerData: { path, approvalMode, identityOnly, store },
+    workerData: { path, approvalMode, identityOnly, store, simulation },
   })
   let sequence = 0
   let stopped = false
@@ -31,6 +32,7 @@ export function connect(
   })
   function call(job: Extract<Job, { kind: 'identity' }>): Promise<IdentityReply>
   function call(job: StoreJob): Promise<StoreReply>
+  function call(job: { kind: 'pollChannel' }): Promise<boolean>
   function call(job: { kind: 'claimPrint' }): Promise<{ id: string; body: string } | null>
   function call(job: Extract<Job, { kind: 'finishPrint' }>): Promise<true>
   function call(job: Extract<Job, { kind: 'contact' }>): Promise<ContactResult>

@@ -242,8 +242,8 @@ export function useStore(disconnected = false) {
       }
       if (
         body.ok &&
-        (command.kind === 'cash' || command.kind === 'payBills') &&
-        command.requireReceipt &&
+        ((command.kind === 'takePayment' && command.method === 'cash') ||
+          ((command.kind === 'cash' || command.kind === 'payBills') && command.requireReceipt)) &&
         body.result.paymentId
       ) {
         // Repeat the same acknowledgement if either HTTP response is lost.
@@ -280,7 +280,12 @@ export function useStore(disconnected = false) {
         )
           station.complete(command.kind)
         if (command.kind === 'pickup' && command.step === 'collect') station?.complete('pickup')
-        if ((command.kind === 'cash' || command.kind === 'payBills') && station?.locks('cash'))
+        if (
+          (command.kind === 'cash' ||
+            command.kind === 'payBills' ||
+            (command.kind === 'takePayment' && command.method === 'cash')) &&
+          station?.locks('cash')
+        )
           setChange(body.result.change ?? 0)
         approve(undefined)
         if (!input) setRecovered({ command, receipt: body.result })
@@ -326,7 +331,10 @@ export function useStore(disconnected = false) {
     pendingOrders,
     pendingCashCommands: [
       ...checks.map((c) => c.command.commandId),
-      ...(uncertain?.kind === 'cash' ? [uncertain.commandId] : []),
+      ...(uncertain?.kind === 'cash' ||
+      (uncertain?.kind === 'takePayment' && uncertain.method === 'cash')
+        ? [uncertain.commandId]
+        : []),
     ],
     handoffIds:
       role === 'server' ? [...restricted, ...checks.map((c) => c.command.commandId)] : restricted,

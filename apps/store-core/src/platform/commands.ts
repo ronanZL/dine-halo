@@ -3,6 +3,7 @@ import type { BusinessDayId } from '@dinehalo/domain-primitives'
 import type { Command, Receipt, Result, ApprovalMode } from '@dinehalo/contracts'
 import { Rejected, requireRule } from './errors.ts'
 import type { DB, Tx } from './schema.ts'
+import { recordCash } from '../modules/billing/index.ts'
 import { dispatch } from '../dispatch.ts'
 import { watchEarlierOrders } from '../modules/dining/index.ts'
 import { syncKitchen, receiptJobs, guardPickup, confirmCarry } from '../modules/kitchen/index.ts'
@@ -75,6 +76,13 @@ export async function execute(
       requireRule(prev.fingerprint === fingerprint, 'COMMAND_MISMATCH')
       if (prev.result) return JSON.parse(prev.result) as Receipt
       await beforeWrite?.(tx)
+      if (
+        c.kind === 'paymentDevice' ||
+        c.kind === 'paymentReview' ||
+        c.kind === 'adjustPayment' ||
+        (c.kind === 'takePayment' && c.method === 'card')
+      )
+        requireRule(authorize, 'FORBIDDEN')
       const refreshFloor = await watchEarlierOrders(tx, c)
       if (authorize && c.kind === 'pickup') await guardPickup(tx, c, Date.parse(at))
       const { diningChange, portionChange, orderTransition, ...receipt } = await dispatch(
@@ -85,6 +93,7 @@ export async function execute(
       )
       if (authorize) await syncKitchen(tx, c, at)
       if (authorize && c.kind === 'closeDay') await confirmCarry(tx, c, Date.parse(at))
+      if (authorize) await recordCash(tx, c, receipt, at)
       if (authorize) await receiptJobs(tx, c, receipt, Date.parse(at))
       await refreshFloor?.()
       const detail = JSON.stringify({
@@ -105,6 +114,9 @@ export async function execute(
               ? 'open -> closed'
               : 'free -> occupied'),
         ...((c.kind === 'cash' || c.kind === 'payBills') && (authorize || c.requireReceipt)
+          ? { requireReceipt: true, paid: c.tendered - receipt.change! }
+          : {}),
+        ...(c.kind === 'takePayment' && c.method === 'cash' && authorize
           ? { requireReceipt: true, paid: c.tendered - receipt.change! }
           : {}),
         tendered: c.kind === 'cash' ? c.tendered : undefined,

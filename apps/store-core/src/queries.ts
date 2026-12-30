@@ -1,6 +1,12 @@
 import { serviceStaff } from './modules/staff/index.ts'
 import { closingRevision, pendingReceipts } from './modules/business-day/index.ts'
-import { settlementState, paidByPortion, residual, splitState } from './modules/billing/index.ts'
+import {
+  paymentState,
+  settlementState,
+  paidByPortion,
+  residual,
+  splitState,
+} from './modules/billing/index.ts'
 import { locations, groupViews, readService } from './modules/dining/index.ts'
 import { contactsEnabled } from './platform/contacts.ts'
 import { settingsHistory } from './modules/settings/index.ts'
@@ -249,6 +255,7 @@ export async function snapshot(
     }
   })
   return {
+    ...(withEmployees ? { m7: await paymentState(db, open?.id ?? '') } : {}),
     ...(await splitState(db)),
     ...(await settlementState(db)),
     groups: await groupViews(db, sessions, orders),

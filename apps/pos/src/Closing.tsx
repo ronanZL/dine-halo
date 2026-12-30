@@ -1,3 +1,5 @@
+import { PaymentSummary, Operation } from './Payments.tsx'
+import { closingIssues, mixedReceipt, signed } from './payments.ts'
 import { useState, type ReactNode } from 'react'
 import type { DayMetrics, Day, OrderView, State } from '@dinehalo/contracts'
 import { PaymentTrail } from './Collections.tsx'
@@ -132,7 +134,9 @@ export function Closing({
   const pending = waiting.length + vacancies.length > 0
   const unknown = api.uncertain ?? api.pendingCash
   const receipts = state.closing?.pending ?? []
-  const blocked = !!unknown || api.busy || api.offline || open.length > 0 || receipts.length > 0
+  const issues = closingIssues(state.m7?.ops ?? [])
+  const blocked =
+    issues.length > 0 || !!unknown || api.busy || api.offline || open.length > 0 || receipts.length > 0
   const paid = state.orders
     .filter((o) => o.dayId === active.id)
     .reduce((sum, o) => sum + (o.payment?.paid ?? 0) + (o.splitPaid ?? 0), 0)
@@ -142,8 +146,13 @@ export function Closing({
         {translate('营业日')} {active.id}
       </small>
       <p className="py-3">
-        {translate('净收')} {money(paid)} · {translate('未结')} {open.length} {translate('单')}
+        {translate('净收')} {signed(state.m7?.totals.net ?? paid)} · {translate('未结')} {open.length}{' '}
+        {translate('单')}
       </p>
+      {state.m7 && <PaymentSummary totals={state.m7.totals} simulation={state.m7.simulation} />}
+      {issues.map((op) => (
+        <Operation key={op.id} state={state} op={op} api={api} />
+      ))}
       {stale && (
         <div className="row warning" role="alert">
           {translate('营业数据已更新，请重新核对')}
@@ -318,7 +327,9 @@ export function BatchReport({
           已结账单: m.checks,
           拆账次数: m.splits,
           合账次数: m.joins,
-          现金笔数: m.payments,
+          ...(state.m7?.ops.some((o) => !o.legacy && payments.has(o.id))
+            ? { 收款笔数: m.payments }
+            : { 现金笔数: m.payments }),
           退菜份数: m.returns,
           退菜金额: money(m.returnAmount),
           优惠调整: m.adjustments,
@@ -367,6 +378,7 @@ export function BatchReport({
             {state.orders.map(
               ({ payment: p, id }) =>
                 p &&
+                !mixedReceipt(state, p.id) &&
                 payments.has(p.id) && (
                   <section key={p.id} className="review my-2">
                     <b>

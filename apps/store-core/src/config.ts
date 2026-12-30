@@ -33,7 +33,7 @@ export function config() {
     !Number.isInteger(port) ||
     port < 1 ||
     port > 65535 ||
-    !['demo', 'dev', 'identity', 'store'].includes(mode)
+    !['demo', 'dev', 'identity', 'store', 'm7'].includes(mode)
   )
     throw Error('Invalid Store Core configuration')
   const approvalMode = process.env.DINEHALO_APPROVAL_MODE ?? 'relaxed'
@@ -43,11 +43,13 @@ export function config() {
   const pointer = join(dir, 'active')
   const name = mode === 'demo' && existsSync(pointer) ? readFileSync(pointer, 'utf8').trim() : 'store'
   if (!/^[a-z0-9-]+$/.test(name)) throw Error('Invalid demo database name')
+  const store = mode === 'store' || mode === 'm7'
   return {
     ...storeNetwork(mode, process.env.DINEHALO_TLS_HOST, port, dir),
     identityOnly: mode === 'identity',
-    store: mode === 'store',
-    webRoot: mode === 'store' ? join(root, 'apps/pos/dist') : undefined,
+    store,
+    simulation: mode === 'm7',
+    webRoot: store ? join(root, 'apps/pos/dist') : undefined,
     approvalMode,
     port,
     dbPath: join(dir, name + '.sqlite'),

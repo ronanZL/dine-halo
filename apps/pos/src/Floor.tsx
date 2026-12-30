@@ -1,3 +1,4 @@
+import { mixedReceipt, signed, unresolved, local } from './payments.ts'
 import { useState } from 'react'
 import { ServiceActions } from './Service.tsx'
 import { splitStatus } from './Split.tsx'
@@ -196,6 +197,7 @@ export function ClearDialog({
 }) {
   const go = useNav((s) => s.go)
   // Keep the reviewed versions even if a background refresh replaces the parent list.
+  const state = api.state!
   const [sessions] = useState(initial)
   const [chosen, setChosen] = useState<DiningView[]>(() => (batch ? [] : sessions))
   const day = api.state?.days.find((d) => !d.closed)
@@ -266,7 +268,12 @@ export function ClearDialog({
                 <HoldTime since={single.settledAt} />
               </div>
             )}
-            {payment && (
+            {payment && mixedReceipt(state, payment.id) && (
+              <p>
+                {translate('混合收款')} · {payment.id}
+              </p>
+            )}
+            {payment && !mixedReceipt(state, payment.id) && (
               <>
                 <h3>
                   {translate('最后一笔付款')} · {money(payment.paid)}
@@ -366,6 +373,10 @@ function TableInfo({
   order: OrderView | undefined
   session: DiningView | undefined
 }) {
+  const attempts =
+    state.m7?.ops.filter(
+      (op) => op.orderIds.some((id) => active.some((o) => o.id === id)) && unresolved(op),
+    ) ?? []
   if (session?.settledAt)
     return (
       <>
@@ -410,6 +421,11 @@ function TableInfo({
             </small>
           )}
           <span>
+            {attempts.length > 0 && (
+              <strong className="warning">
+                {local('待查', 'Pending')} {attempts.length} ·{' '}
+              </strong>
+            )}
             {translate('应收')} {money(active.reduce((sum, o) => sum + (o.check?.due ?? 0), 0))}
           </span>
         </>
@@ -730,13 +746,14 @@ export function Floor({ api, state, clear }: { api: Store; state: State; clear: 
           <>
             <h2>{translate('本日概览')}</h2>
             <div className="metric">
-              <small>{translate('现金净收 · USD')}</small>
+              <small>{translate(state.m7 ? '净收 · USD' : '现金净收 · USD')}</small>
               <h1>
-                {money(
-                  paid.reduce((n, o) => n + o.payment!.paid, 0) +
-                    (state.settlements
-                      ?.filter((s) => s.dayId === day?.id)
-                      .reduce((sum, s) => sum + s.paid, 0) ?? 0),
+                {signed(
+                  state.m7?.totals.net ??
+                    paid.reduce((n, o) => n + o.payment!.paid, 0) +
+                      (state.settlements
+                        ?.filter((s) => s.dayId === day?.id)
+                        .reduce((sum, s) => sum + s.paid, 0) ?? 0),
                 )}
               </h1>
             </div>

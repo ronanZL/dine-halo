@@ -1,4 +1,5 @@
-﻿import { price } from '@dinehalo/pricing'
+import { actionName, local, signed, paymentHistory } from '../payments.ts'
+import { price } from '@dinehalo/pricing'
 import type { Command, State } from '@dinehalo/contracts'
 import { t } from '../translate.ts'
 import { labels, money, orderLabel } from '../ui.tsx'
@@ -80,6 +81,41 @@ export function commandReview(
   )
     scopes.push('assistance')
   if (!scopes.length) return
+  if (c.kind === 'adjustPayment' || c.kind === 'paymentReview') {
+    const op = state.m7?.ops.find(
+      (o) => o.id === (c.kind === 'adjustPayment' ? c.paymentId : c.operationId),
+    )
+    if (op) {
+      lines.push(
+        op.paymentId,
+        op.deviceId || t('现金'),
+        actionName(op.action) + ' · ' + signed(op.amount),
+      )
+      if (c.kind === 'adjustPayment') {
+        const current = paymentHistory(state.m7!.ops, op.id)
+        lines.push(
+          actionName(c.action) +
+            ' · ' +
+            signed(
+              c.action === 'void'
+                ? -current.net
+                : c.action === 'tip'
+                  ? c.tip - (current.tip ?? 0)
+                  : -c.shares.reduce((sum, s) => sum + s.principal, c.tip),
+            ),
+        )
+        for (const share of c.action === 'void' ? op.shares : c.shares)
+          lines.push(t('账单') + ' ' + share.billId + ' · ' + money(share.principal))
+        lines.push(actionName('tip') + ' · ' + money(c.action === 'void' ? (current.tip ?? 0) : c.tip))
+      } else
+        lines.push(
+          c.operationId,
+          c.result === 'succeeded'
+            ? local('模拟查单成功', 'Simulate approved')
+            : local('模拟明确未生效', 'Simulate not applied'),
+        )
+    }
+  }
   if (order) {
     lines.push(t(orderLabel(order)) + ' · ' + order.id + ' · v' + order.version)
     if (order.server) lines.push(t('当前负责人') + ' · ' + staffLabel(state, order.server))
@@ -204,6 +240,12 @@ export function commandReview(
     title: t(labels[c.kind]),
     lines,
     fresh: (next) =>
+      (c.kind !== 'adjustPayment' ||
+        next.m7?.ops.filter((o) => o.paymentId === c.paymentId).length === c.revision) &&
+      (c.kind !== 'paymentReview' ||
+        !!next.m7?.ops.some(
+          (o) => o.id === c.operationId && ['pending', 'review'].includes(o.status),
+        )) &&
       (!order || next.orders.some((o) => o.id === order.id && o.version === order.version)) &&
       next.store.approvalMode === state.store.approvalMode &&
       next.service?.version === state.service?.version &&

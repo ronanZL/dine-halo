@@ -1,9 +1,42 @@
 import type { OrderId, PortionId } from '@dinehalo/domain-primitives'
-import type { SplitPlan } from '@dinehalo/contracts'
+import type { SplitPlan, M7Op } from '@dinehalo/contracts'
+import { balances, readOps } from './m7-store.ts'
 import { requireRule } from '../../platform/errors.ts'
 import { newId, type Tx } from '../../platform/schema.ts'
 
 type Money = { subtotal: number; discount: number; tax: number; total: number }
+export function locked(ops: M7Op[], billId: string) {
+  const { paid, pending } = balances(ops, billId)
+  return paid > 0 || pending > 0
+}
+export function guardVoid(ops: M7Op[], ids: OrderId[]) {
+  requireRule(
+    !ops.some(
+      (op) =>
+        op.action === 'void' &&
+        op.status !== 'succeeded' &&
+        op.status !== 'notApplied' &&
+        ids.some((id) => op.orderIds.includes(id)),
+    ),
+    'PAID_LOCK',
+  )
+}
+export async function guardLegacyBills(tx: Tx, ids: OrderId[], billIds: string[]) {
+  const ops = await readOps(tx)
+  guardVoid(ops, ids)
+  if (!billIds.length)
+    requireRule(
+      !ops.some(
+        (op) =>
+          op.action === 'charge' &&
+          op.status !== 'succeeded' &&
+          op.status !== 'notApplied' &&
+          ids.some((id) => op.orderIds.includes(id)),
+      ),
+      'PAID_LOCK',
+    )
+  requireRule(!billIds.some((id) => locked(ops, id)), 'PAID_LOCK')
+}
 export async function paidByPortion(tx: Tx, ids?: OrderId[]) {
   let query = tx.selectFrom('paid_lines').selectAll()
   if (ids) query = query.where('order_id', 'in', ids)

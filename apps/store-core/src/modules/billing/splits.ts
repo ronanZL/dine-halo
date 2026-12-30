@@ -4,7 +4,8 @@ import { allocateShares, type ShareRule, type ShareLine } from '@dinehalo/pricin
 import { Rejected, requireRule } from '../../platform/errors.ts'
 import { newId, type Tx } from '../../platform/schema.ts'
 import { locations } from '../dining/index.ts'
-import { paidByPortion, residual, quotePlan, rotate } from './balances.ts'
+import { paidByPortion, residual, quotePlan, rotate, locked, guardVoid } from './balances.ts'
+import { readOps, balances } from './m7-store.ts'
 import { verifyWholeCheck } from './whole.ts'
 
 type Edit = Extract<Command, { kind: 'saveSplit' | 'resetSplit' }>
@@ -228,6 +229,30 @@ async function persist(
     bills,
     unassigned: [...remaining.keys()],
   }
+  if (prior.length) {
+    const ops = await readOps(tx)
+    for (const { plan: previous } of prior) {
+      for (const original of previous.bills) {
+        if (!locked(ops, original.id)) continue
+        const current = bills.find((b) => b.id === original.id)
+        // Preserve the original bill, even if another guest changes their seat or dishes.
+        requireRule(
+          current &&
+            plan.id === previous.id &&
+            current.name === original.name &&
+            current.subtotal === original.subtotal &&
+            current.discount === original.discount &&
+            current.tax === original.tax &&
+            current.total === original.total &&
+            JSON.stringify(current.portionIds) === JSON.stringify(original.portionIds) &&
+            JSON.stringify(current.pieces) === JSON.stringify(original.pieces),
+          'PAID_LOCK',
+        )
+        // An accepted charge must still be able to finish after its receipt arrives.
+        if (balances(ops, original.id).pending > 0) requireRule(plan.confirmed, 'PAID_LOCK')
+      }
+    }
+  }
   await rotate(tx, plan.id)
   await writePlan(tx, commandId, plan, automatic)
   return plan
@@ -298,6 +323,10 @@ export async function editSplit(tx: Tx, c: Edit) {
     await verifyWholeCheck(tx, r.id)
   }
   const prior = await current(tx, ids)
+  const ops = await readOps(tx)
+  guardVoid(ops, ids)
+  const checks = await tx.selectFrom('checks').select('id').where('order_id', 'in', ids).execute()
+  requireRule(!checks.some((check) => locked(ops, check.id)), 'PAID_LOCK')
   requireRule(
     prior.every(({ plan }) => plan.orderIds.every((o) => ids.includes(o as OrderId))),
     'SPLIT_LINKED',
@@ -305,6 +334,7 @@ export async function editSplit(tx: Tx, c: Edit) {
   const before = prior.map(({ plan }) => ({ id: plan.id, version: plan.version }))
   await advance(tx, ids)
   if (c.kind === 'resetSplit') {
+    requireRule(!prior.some(({ plan }) => plan.bills.some((b) => locked(ops, b.id))), 'PAID_LOCK')
     await tx
       .updateTable('split_orders')
       .set({ plan_id: null, version: null })

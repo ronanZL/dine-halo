@@ -42,6 +42,7 @@ export function filterState(state: State, role: Exclude<EmployeeRole, 'kitchen' 
     splits: (state.splits ?? []).filter((plan) => plan.orderIds.every((id) => ids.has(id))),
     paidNotes: cashier ? (state.paidNotes ?? []).filter((note) => portions.has(note.portionId)) : [],
   }
+  if (!cashier) delete result.m7
   delete result.settings
   if (!cashier && result.capabilities)
     result.capabilities = { quickOrders: false, pickup: false, contacts: false }

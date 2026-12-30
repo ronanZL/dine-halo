@@ -1,4 +1,4 @@
-import type { Command, Receipt, Settlement } from '@dinehalo/contracts'
+import type { M7Op, Command, Receipt, Settlement } from '@dinehalo/contracts'
 import type { PaymentId, CheckId, PortionId } from '@dinehalo/domain-primitives'
 import type { PriceSnapshot } from '@dinehalo/pricing'
 import type { Tx } from '../../platform/schema.ts'
@@ -12,6 +12,11 @@ export async function receiptJobs(tx: Tx, c: Command, r: Receipt, at: number) {
   if ((c.kind !== 'cash' && c.kind !== 'payBills') || !r.paymentId) return
   const { config } = await readConfig(tx)
   const target = config.printers.find((p) => p.id === config.receiptPrinter) ?? null
+  const lab = await tx
+    .selectFrom('m7_config')
+    .select('value')
+    .where('key', '=', 'lab')
+    .executeTakeFirst()
   const paymentId = r.paymentId as PaymentId
   const label = (zh: string, en: string) =>
     target?.language === 'zh' ? zh : target?.language === 'en' ? en : zh + ' / ' + en
@@ -92,11 +97,46 @@ export async function receiptJobs(tx: Tx, c: Command, r: Receipt, at: number) {
     await enqueueJob(
       tx,
       'receipt',
-      { target, title: '现金收据 / CASH RECEIPT', lines, receiptId: bill.id },
+      {
+        target,
+        title: (lab?.value === '1' ? '模拟 SIMULATION · ' : '') + '现金收据 / CASH RECEIPT',
+        lines,
+        receiptId: bill.id,
+      },
       at,
       null,
       null,
       !target || !config.autoReceipt,
     )
   }
+}
+
+export async function paymentSlip(tx: Tx, op: M7Op, at: number, simulation: boolean) {
+  const { config } = await readConfig(tx)
+  const target = config.printers.find((p) => p.id === config.receiptPrinter) ?? null
+  const lines = [
+    op.at,
+    op.method.toUpperCase() + ' ' + op.action.toUpperCase(),
+    op.id,
+    'Payment ' + op.paymentId,
+    ...op.shares.map((s) => 'Check ' + s.billId + ' ' + money(s.principal)),
+    'Tip ' + (op.tip === null ? 'Pending' : money(op.tip)),
+    'Change in receipts ' + money(op.amount),
+  ]
+  if (op.action === 'charge' && op.method === 'cash')
+    lines.push('Tendered ' + money(op.tendered), 'Change ' + money(op.change))
+  await enqueueJob(
+    tx,
+    'receipt',
+    {
+      target,
+      title: (simulation ? '模拟 SIMULATION · ' : '') + '支付凭据 / PAYMENT',
+      lines,
+      receiptId: op.id,
+    },
+    at,
+    null,
+    null,
+    !target || !config.autoReceipt,
+  )
 }
