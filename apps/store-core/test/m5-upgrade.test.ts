@@ -95,7 +95,7 @@ it('I01 identity-only startup skips demo seeding and rejects a return to demo af
 function verifyIdentity(path: string) {
   const sql = new Database(path, { readonly: true })
   try {
-    expect(sql.prepare('SELECT max(name) FROM kysely_migration').pluck().get()).toBe('021_payments')
+    expect(sql.prepare('SELECT max(name) FROM kysely_migration').pluck().get()).toBe('027_online')
     for (const table of tables)
       expect(
         sql

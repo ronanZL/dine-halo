@@ -95,10 +95,42 @@ test('M6 K01 K03 K06 · grouped portions, lost reply, recall, polling and print 
     await button('召回').click()
     await expect(button('召回')).toHaveCount(0)
     await button('锁屏').click()
+    // Keep the actual two portions, simulate their alert ages without waiting 15 minutes.
+    await page.route('**/api/state', async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({
+        response,
+        json: {
+          ...(await response.json()),
+          kitchenAlerts: { warning: 1, overdue: 1, notices: 0, printing: 0 },
+        },
+      })
+    })
+    await page.route('**/api/kitchen', async (route) => {
+      if (route.request().postDataJSON().action !== 'board') return route.fallback()
+      const response = await route.fetch()
+      const board = await response.json()
+      board.items[0].alert = 'overdue'
+      board.items[1].alert = 'warning'
+      await route.fulfill({ response, json: board })
+    })
     await login('0358')
+    await page.getByRole('button', { name: /A03/ }).first().click()
+    await expect(button('桌台')).toBeVisible()
+    for (const [label, alert] of [
+      ['超时 1', 'overdue'],
+      ['预警 1', 'warning'],
+    ] as const) {
+      await button(label).click()
+      await expect(page.locator('.kb-portion')).toHaveCount(1)
+      await expect(page.locator('.kb-portion')).toHaveAttribute('data-alert', alert)
+      await button('返回收银').click()
+      await expect(button('桌台')).toBeVisible()
+      await expect(page.getByText(/A03 · 堂食/).first()).toBeVisible()
+    }
     await button('员工与设备').click()
     await button('打印任务').click()
-    await expect(page.getByRole('heading', { name: '打印任务' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '打印任务', level: 1 })).toBeVisible()
   } finally {
     await page.close()
     await pos.close()

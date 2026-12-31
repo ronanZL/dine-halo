@@ -164,7 +164,7 @@ it.each([false, true])('M6 A01/A02 upgrade 018 twice, registration fault = %s', 
     for (let i = 0; i < 2; i++) {
       const upgraded = await initialize(path, true)
       try {
-        expect(latest()).toBe('021_payments')
+        expect(latest()).toBe('027_online')
         expect(await ok(upgraded, cash)).toEqual(receipt)
         expect(sql.prepare('SELECT * FROM kitchen_legacy ORDER BY task_id').all()).toEqual(expected)
         expect(sql.prepare('SELECT stations FROM employees').pluck().all()).toEqual(['[]', '[]'])

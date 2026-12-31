@@ -5,7 +5,9 @@ import { test as base, expect, type Browser, type Page } from '@playwright/test'
 import type * as Core from '../../apps/store-core/src/server.ts'
 import { confirmTable } from './dining.ts'
 const compiled = '../../apps/store-core/dist/server.js'
-const { createServer }: typeof Core = await import(compiled)
+import { previousMerchant } from '../testing/legacy.ts'
+const core: typeof Core = await import(compiled)
+const createServer = previousMerchant(core.createServer)
 
 type Host = { url: string; stop: () => Promise<void>; restart: () => Promise<void> }
 const test = base.extend<{ host: Host; station: string }>({
@@ -493,15 +495,19 @@ test('M5 I05 I06 · failed replacement keeps a draft, successful replacement onl
     await expect(a.button(/加入订单/)).toHaveCount(0)
     await expect(b.button(/A03/)).toBeVisible()
     await expect(second.getByRole('dialog')).toHaveCount(0)
-    await a.login('0358')
+    await expect(a.pad).toBeVisible()
+    await page.keyboard.type('0358')
     await expect(a.button(/加入订单.*14.45/)).toBeEnabled()
     await expect(b.pad).toBeVisible()
-    await page.getByRole('dialog').getByRole('button', { name: '员工与设备' }).click()
-    const signout = page.waitForResponse(
+    await b.login('0358')
+    await expect(a.pad).toBeVisible()
+    await b.button('员工与设备').click()
+    const signout = second.waitForResponse(
       (r) => r.url().endsWith('/api/identity') && r.request().postDataJSON().action === 'logoutAll',
     )
-    await a.button('退出全部会话').click()
+    await b.button('退出全部会话').click()
     expect((await (await signout).json()).ok).toBe(true)
+    await expect(b.pad).toBeVisible()
     await expect(a.pad).toBeVisible()
     await a.login('0358')
     await expect(a.button(/A03/)).toBeVisible()

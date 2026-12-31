@@ -39,6 +39,7 @@ import {
 } from './modules/dining/index.ts'
 import { createQuick, createOrder, updateOrder, type PortionChange } from './modules/ordering/index.ts'
 import type { Tx } from './platform/schema.ts'
+import { guardSource } from './modules/m10/index.ts'
 export async function dispatch(
   tx: Tx,
   c: Command,
@@ -47,6 +48,7 @@ export async function dispatch(
 ): Promise<
   Receipt & { diningChange?: object; portionChange?: PortionChange; orderTransition?: string }
 > {
+  await guardSource(tx, c)
   if (c.kind === 'changeLimit') return changeLimit(tx, c)
   if (c.kind === 'splitMode') return setSplitMode(tx, c)
   if (c.kind === 'servicePolicy') return configureService(tx, c)

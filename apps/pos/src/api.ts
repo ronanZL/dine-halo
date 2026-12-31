@@ -36,6 +36,7 @@ async function read(
   const response = await access('/api/state', {
     signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
   })
+  if (response.status === 423) throw Error('blind')
   if (!response.ok) throw Error('offline')
   return response.json()
 }
@@ -72,7 +73,8 @@ export function useStore(disconnected = false) {
     retry: false,
     networkMode: 'always',
   })
-  const offline = query.isError || disconnected
+  const blind = query.error?.message === 'blind'
+  const offline = (!blind && query.isError) || disconnected
   const mustUnlock = useRef(false)
   useEffect(() => {
     if (!station) return
@@ -325,6 +327,7 @@ export function useStore(disconnected = false) {
   }
   return {
     station,
+    blind,
     access,
     change,
     pendingBills,

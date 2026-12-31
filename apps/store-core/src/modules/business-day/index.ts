@@ -6,6 +6,7 @@ import type { BusinessDayId } from '@dinehalo/domain-primitives'
 import { businessDate, cents } from '@dinehalo/domain-primitives'
 import { pendingReceipts } from './receipts.ts'
 export { pendingReceipts, confirmCash } from './receipts.ts'
+import { m10External, m10Fees } from '../m10/index.ts'
 import { dayMetrics } from './report.ts'
 import { clearTables, manageGroups } from '../dining/index.ts'
 import type { Command, Report } from '@dinehalo/contracts'
@@ -232,8 +233,14 @@ export async function closeDay(
     due === sum('due') && due === report.net && report.net === report.tendered - report.change,
     'UNFINISHED',
   )
-  if (ops.length) {
+  const outside = await m10External(tx, id)
+  const fees = await m10Fees(tx, id)
+  const external = outside.reduce((n, p) => n + p.external, 0)
+  const outsideDue = outside.reduce((n, p) => n + p.principal, 0)
+  if (outside.length || fees) report.sources = { external, fees, principal: outsideDue }
+  if (ops.length || outside.length || fees) {
     const mirrors = new Set(charges.map((o) => o.settlementId))
+    for (const p of outside) mirrors.add(p.paymentId)
     const ordinary = [
       ...payments.filter((p) => !mirrors.has(p.paymentId)),
       ...receipts.filter((r) => !mirrors.has(r.id)),
@@ -241,11 +248,11 @@ export async function closeDay(
     const old = (key: 'paid' | 'change' | 'tendered') => ordinary.reduce((n, p) => n + p[key], 0)
     const m = totals(ops, id)
     const principal = active.reduce((n, o) => n + o.shares.reduce((s, v) => s + v.principal, 0), 0)
-    requireRule(principal + old('paid') === due, 'UNFINISHED')
-    m.cash += old('paid')
-    m.tendered += old('tendered')
+    requireRule(principal + old('paid') + outsideDue === due, 'UNFINISHED')
+    m.cash += fees + old('paid')
+    m.tendered += fees + old('tendered')
     m.change += old('change')
-    m.net += old('paid')
+    m.net += fees + old('paid')
     requireRule(m.net === m.cash + m.card + m.tips - m.voids - m.refunds, 'UNFINISHED')
     const simulated = await tx
       .selectFrom('m7_config')
@@ -257,6 +264,7 @@ export async function closeDay(
     report.change = m.change
     report.net = m.net
     metrics.paymentIds = [
+      ...outside.map((p) => p.paymentId),
       ...metrics.paymentIds.filter((p) => !mirrors.has(p)),
       ...charges.map((o) => (o.legacy ? o.settlementId! : o.id)),
     ]

@@ -6,7 +6,9 @@ import { Socket } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import type { IdentityResult, Result, State } from '@dinehalo/contracts'
-import { createServer } from '../src/server.ts'
+import { createServer as startCore } from '../src/server.ts'
+import { previousMerchant } from '../../../tooling/testing/legacy.ts'
+const createServer = previousMerchant(startCore)
 
 type Client = { cookie: string; token: string; employeeId: string; deviceId: string }
 const client = (): Client => ({ cookie: '', token: '', employeeId: '', deviceId: '' })

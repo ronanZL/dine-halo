@@ -122,12 +122,13 @@
 .shell > nav .logo {
   height: clamp(66px, 10vh, 100px);
 }
-/* A signed-in manager has nine destinations plus a touch-sized sign-out action. */
+/* A signed-in manager has ten destinations plus a touch-sized sign-out action. */
 .shell > nav:has(> div > button) {
   gap: 4px;
 }
 .shell > nav:has(> div > button) > button {
-  height: clamp(60px, 7.8dvh, 78px);
+  height: clamp(54px, calc(9dvh - 14px), 78px);
+  gap: 3px;
 }
 .shell > nav > div:has(> button) {
   padding-bottom: 8px;
@@ -179,5 +180,223 @@ html[lang='en'] .bag-actions button {
   }
   html[lang='en'] .store-names > span.muted {
     display: none;
+  }
+}
+
+.language-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: #e5f4ef;
+  color: #07594c;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.language-menu select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.language-menu:focus-within {
+  outline: 3px solid #f4a132;
+}
+.show-center > :not(.settings-center) {
+  display: none !important;
+}
+.settings-center {
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #f3f7f6;
+  overflow: auto;
+}
+.center-top {
+  background: white;
+  border-bottom: 1px solid #d6e5e0;
+  padding: 12px 22px;
+  gap: 12px;
+  flex: none;
+}
+.center-top > :first-child {
+  margin-right: auto;
+}
+.settings-center > .settings {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(185px, 20%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0 18px;
+  margin: 0;
+  padding: 18px;
+}
+.settings-center .setting-tabs {
+  grid-row: 1/3;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: auto;
+  gap: 4px;
+  background: white;
+  padding: 12px;
+  border: 1px solid #d6e5e0;
+}
+.settings-center .setting-tabs strong {
+  font-size: 13px;
+  color: #506f69;
+  padding: 12px 10px 5px;
+}
+.settings-center .setting-tabs button {
+  flex: none;
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 44px;
+  padding: 8px 12px;
+}
+.settings-center .setting-tabs button.secondary {
+  background: white;
+  color: #204741;
+}
+.settings-center .setting-tabs button.secondary:hover {
+  background: #e3f5ef;
+}
+.settings-center .settings-body,
+.settings-center > .settings > .row {
+  background: white;
+  padding: 22px;
+  border: 1px solid #d6e5e0;
+  border-radius: 12px;
+}
+.settings-center > .settings > .row {
+  margin-top: 10px;
+  padding: 12px 22px;
+}
+.settings-center > .ops-panel {
+  padding: 20px;
+  overflow: auto;
+}
+.settings-center > .settings-body {
+  margin: 20px;
+}
+@media (max-width: 1180px) {
+  .shell > main > header .store-names > .muted {
+    display: none;
+  }
+  .shell > main > header .pos-actions {
+    gap: 5px;
+  }
+  .shell > main > header .language-menu {
+    padding: 0 6px;
+  }
+  .shell > main > header .language-menu svg {
+    display: none;
+  }
+}
+
+.settings-center .setting-group {
+  display: grid;
+  gap: 3px;
+}
+.settings-center .setting-group button {
+  width: 100%;
+  min-height: 44px;
+}
+.settings-center .setting-group svg {
+  flex-shrink: 0;
+}
+.settings-center .setting-tabs {
+  scrollbar-gutter: stable;
+  padding: 9px;
+}
+.settings-center .settings-body {
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-center .setting-module {
+  grid-row: 1/3;
+  grid-column: 2;
+}
+.settings-center .settings-body > h2 {
+  font-size: 21px;
+  border-bottom: 1px solid #d6e5e0;
+  padding-bottom: 14px;
+}
+.settings-body .m8,
+.settings-body .ops-panel {
+  height: auto;
+  overflow: visible;
+  background: transparent;
+  padding: 0;
+}
+.settings-body .m8-body {
+  padding: 0;
+}
+.settings-body .m8-options {
+  display: block;
+}
+.settings-body .m8-options button {
+  width: 100%;
+}
+.settings-body .drawer-settings {
+  grid-template-columns: minmax(145px, 1fr) 2.6fr;
+  gap: 14px;
+}
+.settings-body .drawer-settings > .m8-panel {
+  padding: 0;
+}
+.settings-body .drawer-settings fieldset {
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+}
+.settings-body .settings-staff {
+  min-height: 0;
+}
+.settings-staff .id-dashboard,
+.settings-staff .id-card {
+  width: 100%;
+  margin: 0;
+  max-width: 100%;
+  box-shadow: none;
+}
+.settings-staff .id-tabs:empty {
+  display: none;
+}
+.settings-center .settings-staff label {
+  display: block;
+  font-weight: inherit;
+}
+.settings-center .settings-staff label.id-row {
+  display: flex;
+}
+.settings-confirm {
+  max-width: 540px;
+}
+.settings-confirm p {
+  padding: 18px 0;
+}
+@media (max-width: 1120px) {
+  .settings-center > .settings {
+    padding: 10px;
+    gap: 0 10px;
+  }
+  .settings-center .settings-body {
+    padding: 14px;
+  }
+  .settings-body .drawer-settings {
+    grid-template-columns: 1fr;
+  }
+  .drawer-settings aside {
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
   }
 }

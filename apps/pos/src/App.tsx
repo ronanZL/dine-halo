@@ -1,11 +1,19 @@
-import { PaymentCenter } from './Payments.tsx'
+import type { KitchenTarget } from './kitchen/Board.tsx'
+import { SettingsAccess } from './identity/SettingsAccess.ts'
+import './ops.css'
+import { LanguageMenu } from './LanguageMenu.tsx'
+import { M8 } from './M8.tsx'
+import { M9, useWebAlerts } from './M9.tsx'
+import { M10 } from './M10.tsx'
+import { PaymentCenter, tipsDue } from './Payments.tsx'
 import { closingIssues, local, signed, statusName } from './payments.ts'
 import { ReceiptLookup } from './identity/ReceiptLookup.tsx'
 import { AuditSearch } from './identity/AuditSearch.tsx'
 import * as Dialog from '@radix-ui/react-dialog'
 import { t as translate } from './translate.ts'
-import { useEffect, useState } from 'react'
+import { useContext, useRef, useEffect, useState } from 'react'
 import {
+  Wallet,
   Settings,
   LayoutGrid,
   ChefHat,
@@ -38,6 +46,7 @@ const sections = [
   ['pickup', '取餐', ShoppingBag],
   ['kitchen', '厨房', ChefHat],
   ['history', '订单', ReceiptText],
+  ['drawer', '钱箱', Wallet],
   ['audit', '审计', ClipboardList],
   ['report', '营业', ChartNoAxesCombined],
 ] as const
@@ -54,12 +63,28 @@ function Clock({ zone }: { zone: string }) {
     </span>
   )
 }
-export function App({ disconnected = false }: { disconnected?: boolean }) {
-  const [payments, showPayments] = useState(false)
+export function App({
+  disconnected = false,
+  openKitchen,
+}: {
+  disconnected?: boolean
+  openKitchen?: (target: KitchenTarget) => void
+}) {
+  const access = useContext(SettingsAccess)
+  const [demoSettings, setDemo] = useState(false)
+  const settings = access ? access.pane !== null : demoSettings
+  function openSettings(open: boolean) {
+    if (access) access.select(open ? -1 : null)
+    else setDemo(open)
+  }
+  const leave = useRef<((next: () => void) => boolean) | null>(null)
+  const approved = useRef(false)
+  const [payments, showPayments] = useState<false | 'all' | 'tips'>(false)
   const [receipts, showReceipts] = useState(false)
   usePreferences()
-  const [settings, openSettings] = useState(false)
   const api = useStore(disconnected)
+  const alerts = useWebAlerts(api)
+  const [report, setReport] = useState('营业概览')
   const { state, offline, busy, uncertain } = api
   const { page, go, orderId } = useNav()
   const station = useStation()
@@ -82,7 +107,7 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
         ? receipt.entityId
         : labels[command.kind] +
             '已确认' +
-            (receipt.change === undefined ? '' : ' · 找零 ' + money(receipt.change)),
+            (receipt.change === undefined ? '' : translate(' · 找零 ') + money(receipt.change)),
     )
     if (command.kind === 'pickup') go('pickup')
     else if (
@@ -93,7 +118,20 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
     )
       go('floor', receipt.entityId)
   }, [api.recovered, go])
+  useEffect(() => {
+    if (station && api.blind && page !== 'drawer') go('drawer')
+  }, [station, api.blind, page, go])
   if (resume) return resume
+  if (station && api.blind)
+    return (
+      <M8
+        api={api}
+        close={() => {
+          go('drawer')
+          void api.refresh()
+        }}
+      />
+    )
   if (!state)
     return (
       <div className="grid min-h-screen place-content-center">
@@ -107,42 +145,92 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
       </div>
     )
   const day = state.days.find((d) => !d.closed)
+  const dueTips = station && station.session.role !== 'server' ? tipsDue(state).length : 0
   const recent = state.m7?.ops.find((o) => o.id === notice)
   const order = state.orders.find((o) => o.id === orderId && activeOrder(o))
   function navigate(target: typeof page) {
     if (useNav.getState().guard?.() === false) return
     api.clear()
     setNotice('')
+    setReport('营业概览')
     go(target)
   }
   return (
     <div className="shell">
-      <nav>
-        <div className="logo">
-          <svg width="48" height="42" viewBox="0 0 48 42" fill="none" aria-hidden>
-            <ellipse cx="24" cy="10" rx="16" ry="6" stroke="#88e3bf" strokeWidth="3" />
-            <path d="M4 20h40a20 18 0 0 1-40 0" fill="#fff" />
-            <rect x="15" y="37" width="18" height="3" rx="1.5" fill="white" />
-          </svg>
-          DineHalo
+      <nav
+        onClickCapture={(e) => {
+          if (!settings || !station) return
+          const target = (e.target as Element).closest('button')
+          if (!target || target.hasAttribute('data-settings')) {
+            e.stopPropagation()
+            return
+          }
+          if (
+            !approved.current &&
+            leave.current?.(() => {
+              approved.current = true
+              try {
+                target.click()
+              } finally {
+                approved.current = false
+              }
+            }) === false
+          ) {
+            e.stopPropagation()
+            return
+          }
+          openSettings(false)
+        }}
+      >
+        <div className="logo" aria-live="polite" aria-atomic="true">
+          {alerts && alerts.pendingOrders > 0 ? (
+            <button
+              data-testid="web-alert"
+              className="web-alert"
+              disabled={offline || busy || !!uncertain}
+              onClick={() => navigate('web')}
+            >
+              {local('网页待确认', 'Web orders')} <strong>{alerts.pendingOrders}</strong>
+            </button>
+          ) : (
+            <>
+              <svg width="48" height="42" viewBox="0 0 48 42" fill="none" aria-hidden>
+                <ellipse cx="24" cy="10" rx="16" ry="6" stroke="#88e3bf" strokeWidth="3" />
+                <path d="M4 20h40a20 18 0 0 1-40 0" fill="#fff" />
+                <rect x="15" y="37" width="18" height="3" rx="1.5" fill="white" />
+              </svg>
+              DineHalo
+            </>
+          )}
         </div>
         {sections
-          .filter(
-            ([p]) =>
-              !station ||
-              station.manager ||
-              (!['audit', 'report'].includes(p) &&
-                !(p === 'pickup' && station.session.role === 'server')),
+          .filter(([p]) =>
+            !station
+              ? p !== 'drawer'
+              : station.manager ||
+                (!['audit', 'report'].includes(p) &&
+                  !(p === 'pickup' && station.session.role === 'server')),
           )
           .map(([p, label, Icon]) => (
             <button
               key={p}
               aria-current={
-                p === page || (p === 'pickup' && page === 'book') || (p === 'floor' && page === 'quick')
+                !settings &&
+                (p === page ||
+                  (p === 'history' && ['platform', 'web'].includes(page)) ||
+                  (p === 'pickup' && page === 'dispatch') ||
+                  (p === 'pickup' && page === 'book') ||
+                  (p === 'floor' && page === 'quick'))
                   ? 'page'
                   : undefined
               }
-              onClick={() => navigate(p)}
+              onClick={() =>
+                navigate(
+                  p === 'history' && state.dispatchFirst && station && station.session.role !== 'server'
+                    ? 'platform'
+                    : p,
+                )
+              }
             >
               <Icon size={24} />
               {translate(label)}
@@ -160,12 +248,21 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
           </button>
         )}
         <button
+          data-settings="true"
+          aria-label={translate('设置')}
+          aria-current={settings ? 'page' : undefined}
           onClick={() => {
             api.clear()
             openSettings(true)
           }}
         >
-          <Settings size={23} />
+          {station?.manager && alerts?.update ? (
+            <span className="menu-alert" role="status" data-testid="menu-alert">
+              {local('菜单更新', 'Menu update')}
+            </span>
+          ) : (
+            <Settings size={23} />
+          )}
           {translate('设置')}
         </button>
         {station && station.session.role !== 'server' && (
@@ -188,10 +285,12 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
           )}
         </div>
       </nav>
-      <main>
-        {payments && state.m7 && <PaymentCenter api={api} close={() => showPayments(false)} />}
+      <main className={settings && station ? 'show-center' : ''}>
+        {payments && state.m7 && (
+          <PaymentCenter tipsOnly={payments === 'tips'} api={api} close={() => showPayments(false)} />
+        )}
         {receipts && <ReceiptLookup api={api} close={() => showReceipts(false)} />}
-        {settings && <SettingsPanel api={api} close={() => openSettings(false)} />}
+        {settings && <SettingsPanel api={api} leave={leave} close={() => openSettings(false)} />}{' '}
         {manage && <Management api={api} close={() => setManage(false)} />}
         <header className="row">
           <div className="flex items-center gap-4 store-names">
@@ -199,33 +298,71 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
             <h2>{state.store.zh}</h2>
             <span className="muted">{state.store.en}</span>
             <span className={day ? 'badge' : 'badge neutral'}>
-              {translate(day ? '营业中 · ' + dateText(day.date) : '未营业')}
+              {translate(day ? translate('营业中 · ') + dateText(day.date) : translate('未营业'))}
             </span>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-5 pos-actions">
+            {dueTips > 0 && (
+              <button
+                className="badge warning m7-access"
+                disabled={offline || busy || !!uncertain}
+                onClick={() => {
+                  api.clear()
+                  showPayments('tips')
+                }}
+              >
+                {local('待补小费', 'Tips due')} {dueTips}
+              </button>
+            )}
             {state.m7 && (
               <button
                 className={state.m7.simulation ? 'badge warning m7-access' : 'badge m7-access'}
-                aria-label={state.m7.simulation ? translate('模拟支付') : local('收款管理', 'Payments')}
+                aria-label={local('收款管理', 'Payments')}
                 onClick={() => {
                   api.clear()
-                  showPayments(true)
+                  showPayments('all')
                 }}
               >
-                {state.m7.simulation ? translate('模拟支付') : local('收款管理', 'Payments')}{' '}
-                {closingIssues(state.m7.ops).length || ''}
+                {state.m7.simulation && <small>{translate('模拟支付')} · </small>}
+                {local('收款管理', 'Payments')}{' '}
+                {closingIssues(state.m7.ops).filter((o) => o.status !== 'succeeded').length || ''}
+              </button>
+            )}
+            {station && (
+              <button
+                className="drawer-status"
+                disabled={offline || busy || !!uncertain}
+                onClick={() => navigate('drawer')}
+                title={state.drawer?.account || translate('钱箱')}
+              >
+                <Wallet size={16} />
+                <span>
+                  {state.drawer?.account
+                    ? state.drawer.account +
+                      ' · ' +
+                      translate(
+                        { active: '当班', counting: '清点中', review: '待复核', handoff: '待交接' }[
+                          state.drawer.stage
+                        ] ?? '当班',
+                      )
+                    : local('钱箱 · 未开班', 'No open shift')}
+                </span>
               </button>
             )}
             <span className={offline ? 'warning' : 'online'}>
               {translate(offline ? '主机失联' : busy ? '提交中…' : '主机在线')}
             </span>
             {station ? (
-              <button disabled={offline || busy || !!uncertain} onClick={() => station.manage()}>
+              <button
+                disabled={offline || busy || !!uncertain}
+                onClick={() => (station.manager && access ? access.select(9) : station.manage())}
+              >
                 {translate('员工与设备')}
               </button>
             ) : (
               <Clock zone={state.store.zone} />
             )}
+            {station && !settings && <LanguageMenu />}
             <span className="flex items-center gap-2">
               <UserRound size={18} />
               {station ? (
@@ -241,17 +378,36 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
           </div>
         </header>
         <Feedback api={api} />
-        {station && state.kitchenAlerts && (
-          <div role="status" className="row bg-orange-50 px-6 py-2">
-            <strong className="warning">
-              {translate('厨房')} · {translate('预警')} {state.kitchenAlerts.warning} ·{' '}
-              {translate('超时')} {state.kitchenAlerts.overdue} · {translate('改退')}{' '}
-              {state.kitchenAlerts.notices} · {translate('打印异常')} {state.kitchenAlerts.printing}
-            </strong>
+        {station && openKitchen && state.kitchenAlerts && (
+          <div role="status" className="row kitchen-alerts">
+            <strong>{translate('厨房')}</strong>
+            {(
+              [
+                ['warning', '预警'],
+                ['overdue', '超时'],
+                ['notices', '改退'],
+                ['printing', '打印异常'],
+              ] as const
+            ).map(([target, label]) => {
+              const count = state.kitchenAlerts?.[target]
+              if (!count) return null
+              const restricted = target === 'printing' && !station.manager
+              return (
+                <button
+                  className="kitchen-alert"
+                  key={target}
+                  disabled={restricted || offline || busy || !!uncertain}
+                  title={restricted ? translate('仅限经理处理') : undefined}
+                  onClick={() => openKitchen(target)}
+                >
+                  {translate(label)} {count}
+                </button>
+              )
+            })}
             <button
               className="secondary"
               disabled={offline || busy || !!uncertain}
-              onClick={() => station.manage()}
+              onClick={() => openKitchen('all')}
             >
               {translate('查看厨房')}
             </button>
@@ -289,12 +445,80 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
             <button onClick={() => setNotice('')}>{translate('完成')}</button>
           </div>
         )}
+        {station && (
+          <div className="work-tabs">
+            {['history', 'web', 'platform'].includes(page) && station.session.role !== 'server' && (
+              <>
+                <button aria-pressed={page === 'history'} onClick={() => navigate('history')}>
+                  {translate('订单列表')}{' '}
+                </button>
+                <button aria-pressed={page === 'web'} onClick={() => navigate('web')}>
+                  {translate('网页订单')}{' '}
+                </button>
+                <button aria-pressed={page === 'platform'} onClick={() => navigate('platform')}>
+                  {translate('平台订单')}{' '}
+                </button>
+              </>
+            )}
+            {['pickup', 'dispatch'].includes(page) && (
+              <>
+                <button aria-pressed={page === 'pickup'} onClick={() => navigate('pickup')}>
+                  {translate('取餐列表')}{' '}
+                </button>
+                <button aria-pressed={page === 'dispatch'} onClick={() => navigate('dispatch')}>
+                  {translate('配送')}{' '}
+                </button>
+              </>
+            )}
+            {page === 'report' &&
+              [
+                '营业概览',
+                '销售明细',
+                '支付明细',
+                '员工业绩',
+                '小费报表',
+                '费用与成本',
+                '班次报告',
+                '日结管理',
+              ].map((label) => (
+                <button
+                  key={translate(label)}
+                  aria-pressed={report === label}
+                  onClick={() => setReport(label)}
+                >
+                  {label}
+                </button>
+              ))}
+          </div>
+        )}
         <fieldset
           key={api.recovered?.command.commandId}
           className="stage"
           disabled={busy || offline || !!uncertain}
         >
-          {page === 'pickup' ? (
+          {station && page === 'drawer' ? (
+            <M8 covered={settings} api={api} close={() => navigate('floor')} />
+          ) : station && page === 'report' && !['营业概览', '日结管理'].includes(report) ? (
+            <M8 section="reports" api={api} report={report} close={() => setReport('营业概览')} />
+          ) : station && station.session.role !== 'server' && page === 'web' ? (
+            <div className="ops-panel">
+              <M9 api={api} />
+            </div>
+          ) : station &&
+            station.session.role !== 'server' &&
+            (page === 'platform' || page === 'dispatch') ? (
+            <div className="ops-panel">
+              <h2>{page === 'dispatch' ? translate('配送管理') : translate('平台订单')}</h2>
+              <M10
+                delivery={page === 'dispatch'}
+                key={page}
+                api={api}
+                close={() => {
+                  void api.refresh()
+                }}
+              />
+            </div>
+          ) : page === 'pickup' ? (
             <Pickup api={api} state={state} notify={setNotice} />
           ) : (page === 'quick' || page === 'book') && day && state.capabilities?.quickOrders ? (
             <Quick startBooking={page === 'book'} key={day.id} dayId={day.id} state={state} api={api} />
@@ -314,7 +538,12 @@ export function App({ disconnected = false }: { disconnected?: boolean }) {
           ) : page === 'audit' && station?.manager ? (
             <AuditSearch access={station.access} />
           ) : (
-            <Records state={state} api={api} page={page} />
+            <Records
+              settlement={page === 'report' && report === '日结管理'}
+              state={state}
+              api={api}
+              page={page === 'report' || page === 'audit' || page === 'kitchen' ? page : 'history'}
+            />
           )}
         </fieldset>
         {pay && <PayDialog api={api} initial={pay} close={() => setPay(undefined)} notify={setNotice} />}

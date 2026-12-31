@@ -99,9 +99,9 @@ test('M5 I04 · temporary PINs stay matched to staff after length change', async
     path: info.outputPath('temporary-list.png'),
     mask: [table.locator('td:last-child')],
   })
-  await button('English').click()
+  await page.getByLabel('语言 / Language').selectOption('en')
   await expect(page.getByRole('table', { name: 'Temporary PINs' }).getByText('Cashier')).toBeVisible()
-  await button('中文').click()
+  await page.getByLabel('语言 / Language').selectOption('zh')
   await button('已安全保存').click()
   await expect(pad).toBeVisible()
   await expect(page.getByRole('table')).toHaveCount(0)
@@ -147,7 +147,7 @@ test('M5 I04 · explain new PIN rules before submission and keep login failures 
   await expect(alert).toHaveText('两次输入的 PIN 不一致')
   await expect(confirm).toBeFocused()
   expect(attempts).toBe(0)
-  await page.getByRole('button', { name: 'English' }).click()
+  await page.getByLabel('语言 / Language').selectOption('en')
   await expect(alert).toHaveText('PINs do not match')
   await confirm.fill('0358')
   await submit.click()

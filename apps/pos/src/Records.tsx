@@ -1,6 +1,6 @@
 import { Operation, PaymentSummary } from './Payments.tsx'
 import { mixedReceipt, signed } from './payments.ts'
-import { Closing, BatchReport } from './Closing.tsx'
+import { Closing, BatchReport, ExternalPayment } from './Closing.tsx'
 import { t as translate } from './translate.ts'
 import { useState } from 'react'
 import { messages, type State, type KitchenTicket, type Task, type ErrorCode } from '@dinehalo/contracts'
@@ -89,13 +89,15 @@ function Trail({
   )
 }
 export function Records({
+  settlement,
   state,
   api,
   page,
 }: {
   state: State
   api: Store
-  page: Exclude<Page, 'floor' | 'quick' | 'book' | 'pickup'>
+  settlement?: boolean
+  page: Extract<Page, 'history' | 'report' | 'audit' | 'kitchen'>
 }) {
   const go = useNav((s) => s.go)
   const [pickup, search] = useState('')
@@ -239,8 +241,14 @@ export function Records({
                     }
                   </small>
                   <p>
-                    {translate('交入现金')} {money(o.payment!.tendered)} · {translate('找零')}{' '}
-                    {money(o.payment!.change)} · {translate('净收')} {money(o.payment!.paid)}
+                    {o.payment!.external ? (
+                      <ExternalPayment value={o.payment!.external} />
+                    ) : (
+                      <>
+                        {translate('交入现金')} {money(o.payment!.tendered)} · {translate('找零')}{' '}
+                        {money(o.payment!.change)} · {translate('净收')} {money(o.payment!.paid)}
+                      </>
+                    )}
                   </p>
                   <Lines order={o} />
                 </article>
@@ -379,15 +387,29 @@ export function Records({
               {state.m7?.ops
                 .filter((op) => !op.legacy && op.orderIds.includes(o.id))
                 .map((op) => (
-                  <Operation key={op.id} op={op} state={state} />
+                  <Operation
+                    key={op.id}
+                    op={op}
+                    state={state}
+                    tipsOnly
+                    {...(o.status === 'paid' && api.station && api.station.session.role !== 'server'
+                      ? { api }
+                      : {})}
+                  />
                 ))}
               {o.payment && !mixedReceipt(state, o.payment.id) && (
                 <div className="pt-4">
                   <p>
                     {translate('收款流水')} {o.payment.id} · {o.payment.at}
                   </p>
-                  {translate('收到现金')} {money(o.payment.tendered)} {translate('· 找零')}{' '}
-                  {money(o.payment.change)} {translate('· 净收')} {money(o.payment.paid)}
+                  {o.payment.external ? (
+                    <ExternalPayment value={o.payment.external} />
+                  ) : (
+                    <>
+                      {translate('收到现金')} {money(o.payment.tendered)} {translate('· 找零')}{' '}
+                      {money(o.payment.change)} {translate('· 净收')} {money(o.payment.paid)}
+                    </>
+                  )}
                   {o.payment.collectedBy && (
                     <p>
                       {o.payment.tableId} {translate('收款人')} {o.payment.collectedBy}
@@ -537,6 +559,19 @@ export function Records({
       )}
       {page === 'report' && (
         <>
+          {settlement && (
+            <article className="record">
+              <h2>日结检查</h2>
+              <p>
+                {active
+                  ? '先处理未结账、待查款和未交接班次，再点击日结查看封存预览。'
+                  : '当前无营业中的批次，可查看下方历史日结报告。'}
+              </p>
+              <button className="secondary" onClick={() => go('drawer')}>
+                查看钱箱交接
+              </button>
+            </article>
+          )}
           {active && (
             <article className="record">
               <div className="row">
@@ -620,6 +655,13 @@ export function Records({
                       </div>
                     ))}
                   </div>
+                  {d.report.sources && (
+                    <p>
+                      外部已付 {(d.report.sources.external / 100).toFixed(2)} · 其中菜品及税{' '}
+                      {(d.report.sources.principal / 100).toFixed(2)} · 本店另收配送费{' '}
+                      {(d.report.sources.fees / 100).toFixed(2)}
+                    </p>
+                  )}
                   {d.report.m7 && (
                     <PaymentSummary totals={d.report.m7} simulation={!!state.m7?.simulation} />
                   )}

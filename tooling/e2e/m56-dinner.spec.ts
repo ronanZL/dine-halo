@@ -7,7 +7,9 @@ import type { State } from '../../packages/contracts/src/index.ts'
 import { confirmTable } from './dining.ts'
 
 const compiled = '../../apps/store-core/dist/server.js'
-const { createServer }: typeof Core = await import(compiled)
+import { previousMerchant } from '../testing/legacy.ts'
+const core: typeof Core = await import(compiled)
+const createServer = previousMerchant(core.createServer)
 test.use({ trace: 'off', screenshot: 'off', hasTouch: true, serviceWorkers: 'block' })
 
 function pos(page: Page) {
@@ -191,7 +193,8 @@ test('M5 L06 · two paired stations, two C12 tasks and one closed day without pu
     // Assert before a click can scroll a clipped item into view.
     const nav = page.getByRole('navigation')
     const actions = nav.getByRole('button')
-    await expect(actions).toHaveCount(10)
+    await expect(actions).toHaveCount(11)
+    await expect(nav.getByRole('button', { name: '钱箱', exact: true })).toBeVisible()
     await expect(nav.getByRole('button', { name: '退出登录' })).toBeInViewport({
       ratio: 1,
       timeout: 1200,

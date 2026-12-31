@@ -9,7 +9,7 @@ import { dishName } from '../preferences.ts'
 export type Scope = 'manager' | 'assistance' | 'receiver' | 'restock'
 export type Preview = { manager?: boolean; amount?: number }
 export type Review = {
-  route: 'command' | 'contact'
+  route: 'command' | 'contact' | 'm8'
   body: string
   scopes: Scope[]
   title: string

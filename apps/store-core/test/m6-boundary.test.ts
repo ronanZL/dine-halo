@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import Database from 'better-sqlite3'
 import type { IdentityResult, LegacyTask, State } from '@dinehalo/contracts'
-import { createServer } from '../src/server.ts'
+import { createServer as startCore } from '../src/server.ts'
+import { previousMerchant } from '../../../tooling/testing/legacy.ts'
+const createServer = previousMerchant(startCore)
 import { fixture, phone } from './upgrade-fixture.ts'
 
 let app: Awaited<ReturnType<typeof createServer>>

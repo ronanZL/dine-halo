@@ -5,7 +5,9 @@ import { test as base, expect, type Page } from '@playwright/test'
 import type * as Core from '../../apps/store-core/src/server.ts'
 import { confirmTable } from './dining.ts'
 const compiled = '../../apps/store-core/dist/server.js'
-const { createServer }: typeof Core = await import(compiled)
+import { previousMerchant } from '../testing/legacy.ts'
+const core: typeof Core = await import(compiled)
+const createServer = previousMerchant(core.createServer)
 const pin = '0358'
 
 function terminal(page: Page) {

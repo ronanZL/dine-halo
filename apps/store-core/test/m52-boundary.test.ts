@@ -6,7 +6,9 @@ import { Socket } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import type { IdentityResult, Result, State, WorkBoard } from '@dinehalo/contracts'
 import { initialize } from '../src/platform/database.ts'
-import { createServer } from '../src/server.ts'
+import { createServer as startCore } from '../src/server.ts'
+import { previousMerchant } from '../../../tooling/testing/legacy.ts'
+const createServer = previousMerchant(startCore)
 import { demoMenu } from '@dinehalo/pricing'
 import { localMinute } from '@dinehalo/domain-primitives'
 

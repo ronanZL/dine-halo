@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { M7Op, M7Totals, Scenario, State, OrderView } from '@dinehalo/contracts'
 import type { Store } from './api.ts'
 import { cashValue, cashKeys } from './Collections.tsx'
@@ -64,6 +64,243 @@ function Amount({
     </label>
   )
 }
+export function useCashInput(principal: number) {
+  const [cash, writeCash] = useState('')
+  const [manual, writeTip] = useState('')
+  const [target, writeTarget] = useState<string>()
+  const tendered = cashValue(cash)
+  const excess = tendered - principal
+  const requested = target === undefined ? 0 : cashValue(target)
+  const invalidTarget = target !== undefined && (requested < 0 || requested > excess || principal <= 0)
+  const tip =
+    target === undefined ? manual : invalidTarget ? '' : ((excess - requested) / 100).toFixed(2)
+  function setTip(value: string) {
+    writeTarget(undefined)
+    writeTip(value)
+  }
+  function setCash(value: string) {
+    if (target !== undefined) setTip('')
+    writeCash(value)
+  }
+  function setTarget(value: string | undefined) {
+    writeTip('')
+    writeTarget(value)
+  }
+  return { cash, setCash, tip, setTip, target, setTarget, tendered, invalidTarget }
+}
+
+export function CashPanel({
+  entry,
+  principal,
+  total,
+  invalid,
+  allowTip = true,
+  review,
+  autoFocus = false,
+}: {
+  entry: ReturnType<typeof useCashInput>
+  principal: number
+  total: number
+  invalid: boolean
+  allowTip?: boolean
+  review: (value: boolean) => void
+  autoFocus?: boolean
+}) {
+  const { cash, setCash, tendered, tip, setTip, target, setTarget, invalidTarget } = entry
+  const change = tendered - total
+  const exact = invalid || target !== undefined ? principal : total
+  const shortcuts = cashKeys(exact)
+    .filter((n) => n !== 3000 || exact > 1000)
+    .slice(0, 4)
+  const label = autoFocus ? t('收到现金') : t('交入现金')
+  return (
+    <div className="cash-panel">
+      <div className="row">
+        <h3>{autoFocus ? local('订单金额', 'Order amount') : local('本次本金', 'Principal')}</h3>
+        <h1>{principal > 0 ? money(principal) : '—'}</h1>
+      </div>
+      <label className="row">
+        {label} (USD)
+        <input
+          className="cash"
+          aria-label={label}
+          autoFocus={autoFocus}
+          inputMode="decimal"
+          value={cash}
+          onChange={(e) => {
+            if (/^\d{0,6}(\.\d{0,2})?$/.test(e.target.value)) {
+              review(false)
+              setCash(e.target.value)
+            }
+          }}
+        />
+      </label>
+      <div className="cash-shortcuts">
+        {[exact, ...shortcuts].map((n, i) => (
+          <button
+            type="button"
+            className="secondary"
+            key={i}
+            disabled={exact <= 0}
+            onClick={() => {
+              review(false)
+              setCash((n / 100).toFixed(2))
+            }}
+          >
+            {i ? '$' + n / 100 : t('正好')}
+          </button>
+        ))}
+      </div>
+      {allowTip && (
+        <>
+          <TipField
+            label={local('现金小费', 'Cash tip')}
+            value={tip}
+            set={(v) => {
+              review(false)
+              setTip(v)
+            }}
+            tendered={tendered}
+            principal={principal}
+          />
+          <div className="row cash-target">
+            <button
+              type="button"
+              className="secondary"
+              disabled={target === undefined && (principal <= 0 || tendered <= principal)}
+              onClick={() => {
+                review(false)
+                setTarget(target === undefined ? '' : undefined)
+              }}
+            >
+              {target === undefined
+                ? local('指定找零', 'Set change')
+                : local('取消指定', 'Cancel change')}
+            </button>
+            {target !== undefined && (
+              <label>
+                {local('指定找零金额', 'Change to return')}{' '}
+                <input
+                  aria-label={local('指定找零金额', 'Change to return')}
+                  inputMode="decimal"
+                  className="cash"
+                  autoFocus
+                  maxLength={9}
+                  value={target}
+                  aria-invalid={invalidTarget}
+                  onChange={(e) => {
+                    review(false)
+                    setTarget(e.target.value)
+                  }}
+                />
+              </label>
+            )}
+            {target === undefined && (
+              <span>
+                {local('收款合计', 'Total due')} <b>{invalid ? '—' : money(total)}</b>
+              </span>
+            )}
+          </div>
+          {target !== undefined && (
+            <div className="row">
+              <small className={invalidTarget ? 'warning' : ''}>
+                {invalidTarget
+                  ? local('找零范围', 'Change range') +
+                    ' $0.00 – ' +
+                    money(Math.max(0, tendered - principal))
+                  : local('已按指定找零计算小费', 'Tip calculated from change')}
+              </small>
+              <span>
+                {local('收款合计', 'Total due')} <b>{invalid ? '—' : money(total)}</b>
+              </span>
+            </div>
+          )}
+        </>
+      )}
+      <div className="row cash-change">
+        <b>{local('应找零', 'Change due')}</b>
+        <strong className="m7-change">
+          {invalid ? '—' : change >= 0 ? money(change) : cash ? t('现金不足') : '—'}
+        </strong>
+      </div>
+    </div>
+  )
+}
+
+function TipField({
+  label,
+  principal,
+  value,
+  set,
+  tendered,
+  placeholder,
+}: {
+  label: string
+  principal: number
+  value: string
+  set: (v: string) => void
+  tendered?: number
+  placeholder?: string
+}) {
+  const [more, toggle] = useState(false)
+  const field = useRef<HTMLDivElement>(null)
+  const amount = cashValue(value || '0')
+  const pick = (n: number) => set((n / 100).toFixed(2))
+  const extra = (tendered ?? 0) - principal
+  return (
+    <div className="tip-field" ref={field}>
+      <Amount
+        label={label}
+        value={value}
+        set={set}
+        placeholder={placeholder ?? local('自定义', 'Custom')}
+      />
+      <div className="tip-options">
+        {(tendered === undefined || more) &&
+          [15, 18, 20, 25].map((rate) => (
+            <button
+              type="button"
+              className="secondary"
+              key={rate}
+              disabled={principal <= 0}
+              onClick={() => pick(Math.round((principal * rate) / 100))}
+            >
+              {rate}%
+            </button>
+          ))}
+        <button type="button" className="secondary" onClick={() => pick(0)}>
+          {local('无小费', 'No tip')}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            const input = field.current?.querySelector('input')
+            input?.focus()
+            input?.select()
+          }}
+        >
+          {local('自定义', 'Custom')}
+        </button>
+        {tendered !== undefined && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={principal <= 0 || amount < 0 || extra <= amount}
+            onClick={() => pick(extra)}
+          >
+            {local('找零转小费', 'Tip the change')}
+          </button>
+        )}
+        {tendered !== undefined && (
+          <button type="button" className="secondary" aria-expanded={more} onClick={() => toggle(!more)}>
+            {more ? local('收起', 'Collapse') : local('更多百分比', 'More %')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
 function blocked(api: Store) {
   return api.busy || api.offline || !!api.uncertain || !!api.pendingCash
 }
@@ -113,11 +350,9 @@ export function MixedPayment({
     const held = principalFor(charges.filter(unresolved), b.id)
     return { ...b, paid, held, available: b.total - paid - held }
   })
-  const [cash, setCash] = useState('')
   const [parts, allocate] = useState<Record<string, string>>({})
   const [partial, split] = useState(false)
   const [picked, pick] = useState<string[]>(bills.length === 1 ? [bills[0]!.id] : [])
-  const [tip, setTip] = useState('')
   const [card, setCard] = useState(false)
   const [checked, check] = useState(false)
   const [scenario, setScenario] = useState<Scenario>('success')
@@ -141,16 +376,16 @@ export function MixedPayment({
     principal: partial ? cashValue(parts[b.id] ?? '') : b.available,
   }))
   const principal = shares.reduce((s, b) => s + b.principal, 0)
+  const entry = useCashInput(principal)
+  const { tip, setTip, setCash } = entry
   const gratuity = after ? null : cashValue(tip || '0')
   const total = principal + (gratuity ?? 0)
-  const tendered = card ? 0 : cashValue(cash)
+  const tendered = card ? 0 : entry.tendered
   const change = tendered - total
   const large = !card && change >= (state.changeLimit ?? 5000)
-  const invalid =
-    !selected.length ||
-    shares.some((s, i) => s.principal <= 0 || s.principal > selected[i]!.available) ||
-    (gratuity ?? 0) < 0 ||
-    total > 99999999
+  const invalidPrincipal =
+    !selected.length || shares.some((s, i) => s.principal <= 0 || s.principal > selected[i]!.available)
+  const invalid = entry.invalidTarget || invalidPrincipal || (gratuity ?? 0) < 0 || total > 99999999
   const pending = plan
     ? plan.pending?.some(
         (p) =>
@@ -258,6 +493,7 @@ export function MixedPayment({
                     disabled={b.available <= 0}
                     onChange={(e) => {
                       pick(e.target.checked ? [...picked, b.id] : picked.filter((id) => id !== b.id))
+                      setTip('')
                       check(false)
                     }}
                   />
@@ -278,6 +514,7 @@ export function MixedPayment({
                     value={parts[b.id] ?? ''}
                     set={(v) => {
                       allocate({ ...parts, [b.id]: v })
+                      setTip('')
                       check(false)
                     }}
                   />
@@ -336,7 +573,10 @@ export function MixedPayment({
               <>
                 <p className="warning">
                   {!device
-                    ? local('请在模拟支付中绑定刷卡机', 'Bind a reader in Simulated payments')
+                    ? local(
+                        '请在设置 → 支付设置中绑定刷卡机',
+                        'Bind a reader in Settings → Payment settings',
+                      )
                     : device +
                       (busyDevice
                         ? ' · ' + local('待查，暂停刷卡', 'Pending verification, reader paused')
@@ -345,54 +585,35 @@ export function MixedPayment({
                 <ScenarioPicker value={scenario} select={setScenario} />
               </>
             )}
-            {after ? (
-              <p>{local('餐后逐笔补小费', 'Add tip after payment')}</p>
-            ) : (
-              <Amount
-                label={card ? local('卡款小费', 'Card tip') : local('现金小费', 'Cash tip')}
-                value={tip}
-                set={(v) => {
-                  setTip(v)
-                  check(false)
-                }}
-              />
-            )}
-            <div className="row">
-              <b>{t('本次应收')}</b>
-              <h1>{invalid ? '—' : money(total)}</h1>
-            </div>
-            {!card && (
+            {card ? (
               <>
-                <Amount
-                  label={t('交入现金')}
-                  value={cash}
-                  set={(v) => {
-                    setCash(v)
-                    check(false)
-                  }}
-                />
-                {!invalid && (
-                  <div className="billing-tools">
-                    {[total, ...cashKeys(total)].map((v, i) => (
-                      <button
-                        key={v}
-                        className="secondary"
-                        onClick={() => {
-                          setCash(money(v).slice(1))
-                          check(false)
-                        }}
-                      >
-                        {i ? money(v) : t('正好')}
-                      </button>
-                    ))}
-                  </div>
+                {after ? (
+                  <p>{local('餐后逐笔补小费', 'Add tip after payment')}</p>
+                ) : (
+                  <TipField
+                    principal={invalidPrincipal ? 0 : principal}
+                    label={local('卡款小费', 'Card tip')}
+                    value={tip}
+                    set={(v) => {
+                      setTip(v)
+                      check(false)
+                    }}
+                  />
                 )}
                 <div className="row">
-                  <b>{t('找零')}</b>
-                  <h2 className="m7-change">
-                    {invalid ? '—' : change >= 0 ? money(change) : cash ? t('现金不足') : '—'}
-                  </h2>
+                  <b>{local('收款合计', 'Total due')}</b>
+                  <h1>{invalid ? '—' : money(total)}</h1>
                 </div>
+              </>
+            ) : (
+              <>
+                <CashPanel
+                  entry={entry}
+                  principal={invalidPrincipal ? 0 : principal}
+                  total={total}
+                  invalid={invalid}
+                  review={check}
+                />
                 {large && !invalid && (
                   <label className="warning">
                     <input type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />
@@ -457,6 +678,16 @@ function ReviewPayment({ op, api }: { op: M7Op; api: Store }) {
     </fieldset>
   )
 }
+export function ReaderSettings({ api }: { api: Store }) {
+  const m = api.state?.m7
+  if (!m?.simulation || !api.station?.manager) return null
+  return (
+    <div className="m7 collection">
+      <h2>{local('模拟支付', 'Simulated payments')}</h2>
+      <Reader api={api} key={[boundDevice(api), m.diningAfter, m.quickAfter].join()} />
+    </div>
+  )
+}
 function Reader({ api }: { api: Store }) {
   const m = api.state!.m7!
   const current = boundDevice(api)
@@ -465,7 +696,10 @@ function Reader({ api }: { api: Store }) {
   const [quick, setQuick] = useState(m.quickAfter)
   const day = api.state!.days.find((d) => !d.closed)
   return (
-    <div className="review">
+    <div
+      className="review"
+      data-unsaved={id !== (current ?? '') || dining !== m.diningAfter || quick !== m.quickAfter}
+    >
       <b>
         {local('本机刷卡机', 'Reader at this station')} · {current ?? local('未绑定', 'Unbound')}
       </b>
@@ -485,6 +719,7 @@ function Reader({ api }: { api: Store }) {
               {local('快单及自取餐后补小费', 'Quick orders and pickup · tip after payment')}
             </label>
             <button
+              data-save
               className="secondary"
               disabled={!/^[a-zA-Z0-9_-]{1,64}$/.test(id)}
               onClick={() =>
@@ -508,7 +743,7 @@ function Reader({ api }: { api: Store }) {
   )
 }
 
-function Adjustment({ api, charge }: { api: Store; charge: M7Op }) {
+function Adjustment({ api, charge, tipsOnly }: { api: Store; charge: M7Op; tipsOnly: boolean }) {
   const state = api.state!
   const day = state.days.find((d) => !d.closed)
   const { busy, revision, voided, refunds, tip, net } = paymentHistory(state.m7!.ops, charge.paymentId)
@@ -521,6 +756,7 @@ function Adjustment({ api, charge }: { api: Store; charge: M7Op }) {
   const sameBatch = day.id === charge.dayId
   const card = charge.method === 'card'
   const tipRequired = tip === null
+  if (tipsOnly && (!card || !sameBatch || refunds.length)) return null
   const canVoid =
     sameBatch &&
     !refunds.length &&
@@ -589,12 +825,12 @@ function Adjustment({ api, charge }: { api: Store; charge: M7Op }) {
             {tipRequired ? local('补小费', 'Add tip') : local('修改小费', 'Change tip')}
           </button>
         )}
-        {canVoid && (
+        {!tipsOnly && canVoid && (
           <button className="secondary" onClick={() => reset('void')}>
             {actionName('void')}
           </button>
         )}
-        {!tipRequired && net > 0 && (
+        {!tipsOnly && !tipRequired && net > 0 && (
           <button className="secondary" onClick={() => reset('refund')}>
             {actionName('refund')}
           </button>
@@ -603,7 +839,8 @@ function Adjustment({ api, charge }: { api: Store; charge: M7Op }) {
       {action && (
         <div className="m7-edit">
           {action === 'tip' && (
-            <Amount
+            <TipField
+              principal={charge.shares.reduce((n, s) => n + s.principal, 0)}
               label={local('小费总额', 'New total tip')}
               placeholder={local('含零必填', 'Enter 0 if none')}
               value={value}
@@ -659,7 +896,17 @@ function Adjustment({ api, charge }: { api: Store; charge: M7Op }) {
   )
 }
 
-export function Operation({ op, state, api }: { op: M7Op; state: State; api?: Store }) {
+export function Operation({
+  op,
+  state,
+  api,
+  tipsOnly = false,
+}: {
+  op: M7Op
+  state: State
+  api?: Store
+  tipsOnly?: boolean
+}) {
   const orders = state.orders.filter((o) => op.orderIds.includes(o.id))
   return (
     <article className="m7-op">
@@ -713,22 +960,48 @@ export function Operation({ op, state, api }: { op: M7Op; state: State; api?: St
         <Adjustment
           api={api}
           charge={op}
+          tipsOnly={tipsOnly}
           key={api.state!.m7!.ops.filter((o) => o.paymentId === op.paymentId).length}
         />
       )}
-      {api && state.m7?.simulation && op.status === 'pending' && !op.resolution && (
+      {!tipsOnly && api && state.m7?.simulation && op.status === 'pending' && !op.resolution && (
         <ReviewPayment api={api} op={op} />
       )}
     </article>
   )
 }
-export function PaymentCenter({ api, close }: { api: Store; close: () => void }) {
+export function tipsDue(state: State) {
+  const ops = state.m7?.ops ?? []
+  const day = state.days.find((d) => !d.closed)
+  if (!day) return []
+  return closingIssues(ops).filter((o) => {
+    if (
+      o.action !== 'charge' ||
+      o.method !== 'card' ||
+      o.status !== 'succeeded' ||
+      o.dayId !== day.id ||
+      o.legacy
+    )
+      return false
+    const history = paymentHistory(ops, o.paymentId)
+    return !history.busy && !history.refunds.length
+  })
+}
+export function PaymentCenter({
+  api,
+  close,
+  tipsOnly = false,
+}: {
+  api: Store
+  close: () => void
+  tipsOnly?: boolean
+}) {
   const state = api.state!
   const m = state.m7!
   const [search, filter] = useState('')
   const [only, set] = useState(false)
   const issues = closingIssues(m.ops)
-  const shown = (only ? issues : m.ops).filter((o) =>
+  const shown = (tipsOnly ? tipsDue(state) : only ? issues : m.ops).filter((o) =>
     [
       o.id,
       o.paymentId,
@@ -739,11 +1012,13 @@ export function PaymentCenter({ api, close }: { api: Store; close: () => void })
     ].some((id) => id?.includes(search.trim())),
   )
   return (
-    <Modal title={local('收款管理', 'Payments')} api={api} close={close}>
+    <Modal
+      title={tipsOnly ? local('待补小费', 'Tips due') : local('收款管理', 'Payments')}
+      api={api}
+      close={close}
+    >
       <div className="m7 collection">
-        {m.simulation && (
-          <Reader api={api} key={[boundDevice(api), m.diningAfter, m.quickAfter].join()} />
-        )}
+        {m.simulation && <small className="warning">{local('模拟支付', 'Simulated payments')}</small>}
         <div className="row">
           <input
             type="search"
@@ -752,14 +1027,14 @@ export function PaymentCenter({ api, close }: { api: Store; close: () => void })
             value={search}
             onChange={(e) => filter(e.target.value)}
           />
-          <label>
+          <label hidden={tipsOnly}>
             <input type="checkbox" checked={only} onChange={(e) => set(e.target.checked)} />
             {local('仅待查及待补小费', 'Only pending and tips due')} · {issues.length}
           </label>
         </div>
         {!shown.length && <small>{local('暂无匹配流水', 'No matching transactions')}</small>}
         {shown.reverse().map((op) => (
-          <Operation key={op.id} op={op} state={state} api={api} />
+          <Operation key={op.id} op={op} state={state} api={api} tipsOnly={tipsOnly} />
         ))}
       </div>
     </Modal>

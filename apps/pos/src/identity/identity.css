@@ -239,3 +239,39 @@
 .id-impact p + p {
   margin-top: 8px;
 }
+
+.kitchen-alerts {
+  background: #fff7ed;
+  color: #983907;
+  padding: 6px 18px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kitchen-alerts .secondary {
+  margin-inline-start: auto;
+}
+.kitchen-alerts .kitchen-alert {
+  min-height: 44px;
+  background: #ffead1;
+  color: #983907;
+  padding-inline: 16px;
+  border: 1px solid #f5cd9f;
+}
+.kitchen-alerts .kitchen-alert:hover {
+  background: #ffdbad;
+}
+.identity.kitchen-focus {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #f2f6f5;
+  padding: 0 24px 24px;
+  overflow: auto;
+}
+.kitchen-focus header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f2f6f5;
+}

@@ -1,3 +1,4 @@
+import { previousMerchant } from '../testing/legacy.ts'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from '../../apps/store-core/src/server.ts'
@@ -8,7 +9,7 @@ const lab = newRestoreLab()
 const owner = { pin: '0582' }
 const cashier = { pin: '9083' }
 let path = lab.original
-const start = () => createServer({ dbPath: path, store: true, approvalMode: 'strict' })
+const start = () => previousMerchant(createServer)({ dbPath: path, store: true, approvalMode: 'strict' })
 let app = await start()
 const request = async (client, route, payload, id) => {
   const headers = { 'x-store-version': '1', 'x-command-id': randomUUID() }

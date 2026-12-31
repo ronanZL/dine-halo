@@ -1,0 +1,369 @@
+﻿.m8 {
+  height: 100%;
+  width: 100%;
+  overflow: auto;
+  min-height: 0;
+  background: #f4f7f6;
+  color: #183530;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.m8-body {
+  max-width: 1360px;
+  margin: auto;
+  padding: 18px clamp(15px, 3vw, 48px) 56px;
+}
+.m8-head,
+.m8-panel footer,
+.m8-tabs,
+.m8-ok,
+.m8-error,
+.m8-balance > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.m8-head {
+  margin-bottom: 16px;
+}
+.m8-head h2 {
+  font-size: 23px;
+  font-weight: 720;
+  margin-right: auto;
+}
+.m8-head span,
+.m8-list span,
+.m8-options small {
+  color: #597169;
+  font-size: 14px;
+}
+.m8 :is(.m8-head, .m8-overview, .m8-options, .m8-tabs, .m8-list, .m8-panel, .m8-error, .m8-money) button,
+.m8 .m8-head select,
+.m8-panel :is(input, select) {
+  min-height: 44px;
+  padding: 9px 15px;
+  border: 1px solid #ccdcd6;
+  border-radius: 10px;
+  color: #183932;
+  background: white;
+  font: inherit;
+}
+.m8
+  :is(.m8-head, .m8-overview, .m8-options, .m8-tabs, .m8-list, .m8-panel, .m8-error, .m8-money)
+  button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-weight: 650;
+}
+.m8 button:disabled {
+  opacity: 0.44;
+  cursor: not-allowed;
+}
+.m8 button:not(:disabled):hover {
+  border-color: #199370;
+}
+.m8 .m8-overview,
+.m8-options {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) 2fr;
+  gap: 20px;
+}
+.m8-options {
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+}
+.m8 .m8-options button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: left;
+  gap: 14px;
+  padding: 25px;
+}
+.m8-options small {
+  grid-column: 1/-1;
+  font-weight: 450;
+}
+.m8-balance {
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #123933, #146350);
+  color: white;
+  box-shadow: 0 8px 18px #10332315;
+}
+.m8-balance strong {
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-size: clamp(30px, 3vw, 46px);
+}
+.m8-balance select {
+  max-width: 100%;
+  color: white;
+  background: #174f43;
+  border-radius: 8px;
+  padding: 8px;
+  border: 1px solid #ffffff66;
+}
+.m8-balance small,
+.m8-balance > div:first-child {
+  color: #ccece1;
+}
+.m8-balance button {
+  flex: 1;
+}
+.m8-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.m8 .m8-actions button {
+  flex-direction: column;
+  gap: 11px;
+  border-radius: 15px;
+  min-height: 94px;
+  box-shadow: 0 2px 4px #153e3407;
+}
+.m8-actions svg {
+  color: #0d8065;
+}
+.m8-actions button:nth-child(3) svg {
+  color: #bb5826;
+}
+.m8-tabs select {
+  margin-inline-start: auto;
+  width: auto;
+  min-height: 44px;
+  border: 1px solid #ccdcd6;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: white;
+}
+.m8-tabs {
+  flex-wrap: wrap;
+  margin: 22px 0 12px;
+  gap: 6px;
+}
+.m8 .m8-tabs button {
+  background: transparent;
+  border-color: transparent;
+  padding: 8px 21px;
+}
+.m8 .m8-tabs button[aria-pressed='true'],
+.m8 .m8-panel .solid {
+  color: white;
+  background: #08634e;
+}
+.m8-list {
+  background: white;
+  border: 1px solid #dae5df;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.m8-list > * {
+  padding: 16px 20px;
+}
+.m8-list > * + * {
+  border-top: 1px solid #e3ebe7;
+}
+.m8-list > div {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1.4fr auto;
+  align-items: center;
+  gap: 12px;
+}
+.m8-list:empty:before {
+  display: block;
+  padding: 38px;
+  text-align: center;
+  color: #687d77;
+  content: attr(data-empty);
+}
+.m8-list h3 {
+  background: #e6f2ed;
+  font-weight: 650;
+}
+.m8-panel summary,
+.m8-list summary {
+  cursor: pointer;
+  padding-block: 9px;
+  font-weight: 600;
+}
+.m8-error,
+.m8-ok {
+  padding: 12px 18px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  background: #fff0e1;
+  color: #954100;
+}
+.m8-ok {
+  background: #dcf4e5;
+  color: #11583b;
+}
+.m8-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 38;
+  display: grid;
+  place-items: center;
+  background: #09282066;
+  padding: 14px;
+}
+.m8-panel {
+  background: white;
+  border-radius: 18px;
+  padding: 22px;
+  width: min(510px, 100%);
+  max-height: 96dvh;
+  overflow: auto;
+  box-shadow: 0 22px 60px #00291c24;
+}
+.m8-panel form,
+.m8-panel label,
+.m8-panel details[open],
+.m8-money label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.m8-panel form {
+  gap: 16px;
+}
+.m8-panel details,
+.m8-line {
+  padding: 10px 14px;
+  background: #f3f7f5;
+  border-radius: 10px;
+}
+.m8-panel input,
+.m8-panel select {
+  width: 100%;
+  min-width: 0;
+}
+.m8-panel footer {
+  justify-content: flex-end;
+  position: sticky;
+  bottom: -22px;
+  background: white;
+  padding: 12px 0;
+}
+.m8-panel footer button {
+  min-width: 120px;
+}
+.m8-money label > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.m8 .m8-money input {
+  min-width: 0;
+  flex: 1;
+  font-weight: 650;
+  font-size: 21px;
+  letter-spacing: 0.02em;
+}
+.m8-money input[aria-invalid='true'] {
+  border-color: #c75b25;
+}
+.m8-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.m8 .m8-pad button {
+  font-size: 19px;
+  background: #edf4f1;
+}
+.m8-line {
+  margin: 7px 0;
+}
+@media (max-width: 800px) {
+  .m8 .m8-overview {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .m8-balance {
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+  }
+  .m8-balance > div:last-child {
+    grid-column: 1/-1;
+  }
+  .m8-actions {
+    gap: 6px;
+  }
+  .m8 .m8-actions button {
+    padding: 6px;
+    font-size: 14px;
+    min-height: 77px;
+  }
+  .m8-list > div {
+    grid-template-columns: 1fr auto;
+  }
+  .m8 .m8-tabs button {
+    padding-inline: 14px;
+  }
+}
+
+.drawer-settings {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) 2fr;
+  gap: 20px;
+  align-items: start;
+}
+.drawer-settings aside {
+  display: grid;
+  gap: 10px;
+}
+.drawer-settings aside button {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  justify-content: start;
+  padding: 14px;
+  border: 1px solid #bcd3cd;
+  background: white;
+  border-radius: 12px;
+  color: #124239;
+  overflow-wrap: anywhere;
+}
+.drawer-settings aside button[aria-pressed='true'] {
+  background: #125248;
+  color: white;
+}
+.drawer-settings .m8-panel {
+  width: 100%;
+  max-height: none;
+  box-shadow: none;
+}
+.drawer-settings fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  border: none;
+  padding: 0 0 16px;
+}
+
+.m85-amount,
+.m85-reasons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.m85-amount {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.m8 .m85-amount button {
+  min-height: 44px;
+  gap: 6px;
+  color: #944414;
+  background: #fff5e8;
+}

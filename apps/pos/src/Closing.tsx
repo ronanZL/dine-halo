@@ -299,6 +299,21 @@ export function Closing({
   )
 }
 
+export function ExternalPayment({ value }: { value: { source: 'web' | 'platform'; amount: number } }) {
+  const { language } = usePreferences()
+  return (
+    <b>
+      {value.source === 'web'
+        ? language === 'en'
+          ? 'Simulated online prepayment'
+          : '模拟网页预付'
+        : language === 'en'
+          ? 'Paid on platform'
+          : '平台已付'}{' '}
+      · {money(value.amount)}
+    </b>
+  )
+}
 export function BatchReport({
   metrics: m,
   state,
@@ -327,7 +342,8 @@ export function BatchReport({
           已结账单: m.checks,
           拆账次数: m.splits,
           合账次数: m.joins,
-          ...(state.m7?.ops.some((o) => !o.legacy && payments.has(o.id))
+          ...(state.orders.some((o) => o.payment?.external && payments.has(o.payment.id)) ||
+          state.m7?.ops.some((o) => !o.legacy && payments.has(o.id))
             ? { 收款笔数: m.payments }
             : { 现金笔数: m.payments }),
           退菜份数: m.returns,
@@ -393,8 +409,14 @@ export function BatchReport({
                       </p>
                     ))}
                     <p>
-                      {translate('交入现金')} {money(p.tendered)} · {translate('找零')} {money(p.change)}{' '}
-                      · {translate('净收')} {money(p.paid)}
+                      {p.external ? (
+                        <ExternalPayment value={p.external} />
+                      ) : (
+                        <>
+                          {translate('交入现金')} {money(p.tendered)} · {translate('找零')}{' '}
+                          {money(p.change)} · {translate('净收')} {money(p.paid)}
+                        </>
+                      )}
                     </p>
                   </section>
                 ),

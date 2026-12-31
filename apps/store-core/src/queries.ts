@@ -1,3 +1,4 @@
+import { externalReceipts } from './modules/m10/index.ts'
 import { serviceStaff } from './modules/staff/index.ts'
 import { closingRevision, pendingReceipts } from './modules/business-day/index.ts'
 import {
@@ -112,6 +113,7 @@ export async function snapshot(
     .orderBy(sql`o.rowid`, 'desc')
     .execute()
   const byOrder = Map.groupBy(portions, (p) => p.orderId)
+  const outside = await externalReceipts(db)
   const byCheck = new Map(payments.map((p) => [p.check_id, p]))
   const bills = Map.groupBy(checks, (c) => c.order_id)
   // Keep original prices, but never freeze a temporary selling restriction on an old portion.
@@ -197,6 +199,7 @@ export async function snapshot(
       payment: payment
         ? {
             id: payment.id,
+            ...(outside.has(payment.id) ? { external: outside.get(payment.id)! } : {}),
             tableId: payment.tableId,
             collectedBy: payment.collectedBy,
             allocations: (settlements.get(payment.id) ?? []).map((a) => ({

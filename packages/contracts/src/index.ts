@@ -646,6 +646,7 @@ export const messages = {
   LATE: '已过午市，请重新核对本批并取得经理批准',
   INVALID: '请求格式错误',
   DAY_OPEN: '已有营业日',
+  SHIFT_REQUIRED: '请先进入钱箱开班，再办理这笔收付款',
   DAY_CLOSED: '请先开启或刷新营业日',
   UNFINISHED: '仍有未结订单，请先结账或撤单',
   OCCUPIED: '桌台已占用',
@@ -714,6 +715,7 @@ export type DayMetrics = {
   events: { kind: string; at: string; actor: string; terminal: string; detail: string }[]
 }
 export type Report = {
+  sources?: { external: number; fees: number; principal: number }
   m7?: M7Totals
   metrics?: DayMetrics
   byService?: Record<QuickMode | 'table', number> & { pickup?: number }
@@ -746,6 +748,7 @@ export type CheckAllocation = {
 }
 export type PaymentAllocation = { checkId: CheckId; amount: number }
 export type Payment = {
+  external?: { source: 'web' | 'platform'; amount: number }
   tableId: TableId | null
   collectedBy: string | null
   id: PaymentId
@@ -933,6 +936,8 @@ export type SplitPlan = {
   unassigned: string[]
 }
 export type State = {
+  drawer?: { account: string; stage: string; legacy: boolean }
+  dispatchFirst?: boolean
   m7?: M7State
   kitchenAlerts?: { warning: number; overdue: number; printing: number; notices: number }
   serviceStaff?: { id: string; name: string; active: boolean }[]

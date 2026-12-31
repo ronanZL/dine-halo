@@ -179,7 +179,7 @@ export function DeviceSettings({
           <button type="button" className="secondary" onClick={cancel}>
             {t('取消', 'Cancel')}
           </button>
-          <button className="primary" type="submit">
+          <button className="primary" type="submit" data-save={revoke ? undefined : true}>
             {revoke ? t('确认撤销', 'Confirm revocation') : t('保存设备设置', 'Save device settings')}
           </button>
         </div>

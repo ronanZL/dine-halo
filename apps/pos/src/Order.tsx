@@ -1,4 +1,4 @@
-import { MixedPayment } from './Payments.tsx'
+import { MixedPayment, CashPanel, useCashInput } from './Payments.tsx'
 import { currentCharges, unresolved as pendingOp, local } from './payments.ts'
 import { t as translate } from './translate.ts'
 import { clockText, primaryName, secondaryName, dishName } from './preferences.ts'
@@ -10,7 +10,7 @@ import { useDraft } from './identity/Station.tsx'
 import { useState } from 'react'
 import { ArrowLeft, ChefHat, Banknote, Pencil } from 'lucide-react'
 import type { OrderView, State, SplitPlan } from '@dinehalo/contracts'
-import { PaidNotes, cashKeys } from './Collections.tsx'
+import { PaidNotes, cashValue } from './Collections.tsx'
 import { selectionPaths, type Offer } from '@dinehalo/pricing'
 import { orderLabel, money, Modal, useNav, HoldTime, HoldSummary } from './ui.tsx'
 import { GuestButton } from './Floor.tsx'
@@ -198,15 +198,25 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
   const [confirmation, setConfirmation] = useState<{
     kind: 'send' | 'firePortion' | 'cash' | 'cancelDraft' | 'cancelSent'
     ids?: string[]
+    cashQuote?: string
     version: number
   }>()
   const dialog = confirmation?.kind
   const sending = dialog === 'send' || dialog === 'firePortion'
-  const stale = confirmation && confirmation.version !== order.version
+  const cashQuote = JSON.stringify([
+    order.check?.id,
+    order.check?.version,
+    order.check?.due,
+    plan?.id,
+    plan?.quote,
+  ])
+  const stale =
+    confirmation &&
+    (confirmation.version !== order.version ||
+      (dialog === 'cash' && confirmation.cashQuote !== cashQuote))
   const seats = state.tables.find((t) => t.id === order.tableId)?.seats ?? 0
   const label = orderLabel(order)
   const count = order.portions.filter((p) => p.status !== 'cancelled').length
-  const [cash, setCash] = useState('')
   const go = useNav((s) => s.go)
   const [excluded, setExcluded] = useState<string[]>([])
   const ready = order.portions.filter((p) => p.status === 'unsent' && !p.heldAt)
@@ -241,10 +251,19 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
       (state.service?.assistance === 'approval' && !api.station && !api.assistedBy(order)))
   const resumed = !!session?.lastPayment
   const disabled = api.busy || api.offline || !!api.uncertain
-  const [dollars = '0', fraction = ''] = cash.split('.')
-  const tendered = Number(dollars) * 100 + Number(fraction.padEnd(2, '0'))
   const due = order.check?.due ?? 0
-  const large = !!state.changeConfigured && tendered - due >= (state.changeLimit ?? 5000)
+  const entry = useCashInput(due)
+  const { tip: cashTip, setTip: setCashTip, tendered, setCash } = entry
+  const allowTip = !!state.m7 && !!api.station && api.station.session.role !== 'server'
+  const tip = allowTip ? cashValue(cashTip || '0') : 0
+  const totalDue = due + Math.max(tip, 0)
+  const invalidTip =
+    entry.invalidTarget ||
+    tip < 0 ||
+    totalDue > 99999999 ||
+    (tip > 0 && !!plan && (!plan.quote || plan.bills.reduce((sum, b) => sum + b.total, 0) !== due))
+  const large =
+    (!!state.changeConfigured || tip > 0) && tendered - totalDue >= (state.changeLimit ?? 5000)
   const nextBatch =
     state.tasks.reduce((n, task) => (task.orderId === order.id ? Math.max(n, task.batchNo) : n), 0) + 1
   async function add(item: Offer, choices: string[], note = '') {
@@ -288,16 +307,35 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
         setExcluded([])
       }
     } else if (dialog === 'cash' && order.check && !waiting && !stopCash && !unresolved) {
-      const result = await api.submit({
-        ...ref,
-        kind: 'cash',
-        ...(large ? { reviewed: true } : {}),
-        checkId: order.check.id,
-        tendered,
-        ...(order.check.version
-          ? { expectedCheck: { version: order.check.version, due: order.check.due } }
-          : {}),
-      })
+      if (invalidTip || stale || tendered < totalDue || (large && !reviewed)) return
+      const result =
+        tip > 0
+          ? await api.submit({
+              kind: 'takePayment',
+              dayId: order.dayId,
+              planId: plan?.id ?? order.check.id,
+              quote: plan?.quote ?? String(order.version),
+              method: 'cash',
+              shares: plan
+                ? plan.bills
+                    .filter((b) => b.total > 0)
+                    .map((b) => ({ billId: b.id, principal: b.total }))
+                : [{ billId: order.check.id, principal: due }],
+              tip,
+              tendered,
+              scenario: 'success',
+              ...(large ? { reviewed: true } : {}),
+            })
+          : await api.submit({
+              ...ref,
+              kind: 'cash',
+              ...(large ? { reviewed: true } : {}),
+              checkId: order.check.id,
+              tendered,
+              ...(order.check.version
+                ? { expectedCheck: { version: order.check.version, due: order.check.due } }
+                : {}),
+            })
       if (result) {
         notify(label + ' 已结清 · 收到 ' + money(tendered) + ' · 找零 ' + money(result.change!))
         go('floor')
@@ -649,7 +687,8 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
                 api.clear()
                 review(false)
                 setCash('')
-                setConfirmation({ kind: 'cash', version: order.version })
+                setCashTip('')
+                setConfirmation({ kind: 'cash', version: order.version, cashQuote })
               }}
             >
               <Banknote size={20} />
@@ -768,48 +807,21 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
             </div>
           ) : (
             <>
-              <div className="row py-4">
-                <h3>{translate('应收')}</h3>
-                <h1>{money(due)}</h1>
-              </div>
-              <label className="row">
-                {translate('收到现金（USD）')}
-                <input
-                  aria-label={translate('收到现金')}
-                  className="cash"
-                  autoFocus
-                  inputMode="decimal"
-                  value={cash}
-                  onChange={(e) => {
-                    review(false)
-                    if (/^\d{0,6}(\.\d{0,2})?$/.test(e.target.value)) setCash(e.target.value)
-                  }}
-                />
-              </label>
-              <div className="grid grid-cols-4 gap-3 py-4">
-                {[money(due).slice(1), ...cashKeys(due).map((n) => String(n / 100))].map((v, i) => (
-                  <button
-                    className="secondary"
-                    key={i}
-                    onClick={() => {
-                      review(false)
-                      setCash(v)
-                    }}
-                  >
-                    {translate(i ? '$' + v : '正好')}
-                  </button>
-                ))}
-              </div>
-              {large && (
+              <CashPanel
+                entry={entry}
+                principal={due}
+                total={totalDue}
+                invalid={invalidTip}
+                review={review}
+                allowTip={allowTip}
+                autoFocus
+              />
+              {large && !invalidTip && (
                 <label>
                   <input type="checkbox" checked={reviewed} onChange={(e) => review(e.target.checked)} />
                   {translate('已核对大额找零')}
                 </label>
               )}
-              <div className="row py-5">
-                <h3>{translate('找零')}</h3>
-                <h1>{translate(tendered >= due ? money(tendered - due) : cash ? '现金不足' : '—')}</h1>
-              </div>
             </>
           )}
           <button
@@ -818,7 +830,12 @@ export function Order({ order, state, api, notify, pay }: Props & { pay: (plan: 
               disabled ||
               stale ||
               (dialog === 'cash'
-                ? stopCash || unresolved || waiting || tendered < due || (large && !reviewed)
+                ? stopCash ||
+                  unresolved ||
+                  waiting ||
+                  invalidTip ||
+                  tendered < totalDue ||
+                  (large && !reviewed)
                 : sending && (!batch.length || (!!api.station && !!late.length && !consent.ok)))
             }
             onClick={() => void confirm()}

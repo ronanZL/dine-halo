@@ -1,5 +1,7 @@
 # DineHalo 路线图
 
+2026-12-31 · [M8–M13 已确认规格](specs/m8-m13.md)按 M8 与 M10、M9 与 M11、M12 与 M13 三批组织。[一次性决策](specs/m8-m13-decisions.md)已确认。按[实施计划](development/m8-m13-plan.md)合流验证，现场切换条件见[差距报告](development/m13-verification.md)。
+
 [M3.8 质量收尾](development/m3-8-plan.md)已完成本机开发验证，覆盖审查 01–10，商品税率改按稳定商品 ID 关联。
 
 截至 2026-12-28，[M1 本机开发验收](project-status.md)已完成，初步试用未发现阻塞问题。[M2 堂食改菜与分批送厨](specs/m2.md) 已通过原 16 个场景和 M2.7 新增 5 项的本机开发验收。当前版本仅供本机演示。

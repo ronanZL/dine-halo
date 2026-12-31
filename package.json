@@ -9,7 +9,8 @@
   "scripts": {
     "shared": "pnpm -r --filter \"./packages/*\" build",
     "dev": "pnpm shared && pnpm --parallel --filter \"./apps/*\" dev",
-    "dev:store": "pnpm shared && pnpm --filter @dinehalo/store-core dev",
+    "dev:store": "node tooling/m7/start.mjs",
+    "dev:core": "pnpm shared && pnpm --filter @dinehalo/store-core dev",
     "dev:pos": "pnpm shared && pnpm --filter @dinehalo/pos dev",
     "demo:reset": "node tooling/reset.mjs",
     "trial:m4": "pnpm build && node tooling/start-m4.ts",

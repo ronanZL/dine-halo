@@ -1,3 +1,4 @@
+import { previousMerchant } from '../testing/legacy.ts'
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -13,7 +14,7 @@ async function serve() {
   const [{ run, phase }] = await once(process, 'message')
   assert.match(run, /^m5-dinner-[a-zA-Z0-9]+$/)
   const { createServer } = await import('../../apps/store-core/dist/server.js')
-  const app = await createServer({
+  const app = await previousMerchant(createServer)({
     dbPath: join(root, run, 'store.sqlite'),
     store: true,
     approvalMode: 'strict',

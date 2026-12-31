@@ -1,3 +1,22 @@
+import { useContext, useLayoutEffect, useRef, type RefObject } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { SettingsAccess } from './identity/SettingsAccess.ts'
+import { M8 } from './M8.tsx'
+import { CloudConnection } from './M9.tsx'
+import { M12 } from './M12.tsx'
+import { ReaderSettings } from './Payments.tsx'
+import {
+  Wallet,
+  CreditCard,
+  Monitor,
+  Users,
+  Printer,
+  ChefHat,
+  Cloud,
+  Wrench,
+  ChartNoAxesCombined,
+  ClipboardList,
+} from 'lucide-react'
 import { t as translate } from './translate.ts'
 import { ServiceSettings } from './Service.tsx'
 import { SplitSettings } from './Split.tsx'
@@ -9,10 +28,46 @@ import { useQuery } from '@tanstack/react-query'
 import type { SettingsHistory, Settings, SettingsVersion } from '@dinehalo/contracts'
 import { effectiveTax, settingsIssue, taxCents } from '@dinehalo/pricing'
 import type { Store } from './api.ts'
-import { Modal, money } from './ui.tsx'
+import { Modal, money, Feedback } from './ui.tsx'
 import { useConsent } from './Menu.tsx'
 import { usePreferences, changePref, stamp, dishName } from './preferences.ts'
 import './settings.css'
+import { LanguageMenu } from './LanguageMenu.tsx'
+import type { ReactNode } from 'react'
+function SettingsFrame({
+  api,
+  close,
+  children,
+  title,
+}: {
+  api: Store
+  close: () => void
+  children: ReactNode
+  title: string
+}) {
+  if (!api.station)
+    return (
+      <Modal api={api} close={close} title={title}>
+        {children}
+      </Modal>
+    )
+  return (
+    <section className="settings-center">
+      <div className="row center-top">
+        <h2>{translate('设置中心')}</h2>
+        <LanguageMenu />
+        <button className="secondary" onClick={api.station.lock}>
+          {translate('锁屏')}
+        </button>
+        <button className="primary" disabled={api.busy} onClick={close}>
+          {translate('返回收银')}
+        </button>
+      </div>
+      <Feedback api={api} />
+      {children}
+    </section>
+  )
+}
 
 const tabs = [
   ['门店资料', Building2],
@@ -622,29 +677,108 @@ function Clearing({ api }: { api: Store }) {
     </section>
   )
 }
-export function SettingsPanel({ api, close }: { api: Store; close: () => void }) {
+
+const sections = [
+  ['门店管理', [0, 1, 3, 6]],
+  ['收银管理', [7, 8]],
+  ['员工与设备', [9, 10, 2, 11, 12]],
+  ['系统管理', [13, 14, 15, 4]],
+] as const
+const items = [
+  ...tabs,
+  ['核对变更', History],
+  ['成本设置', ChartNoAxesCombined],
+  ['钱箱管理', Wallet],
+  ['支付设置', CreditCard],
+  ['员工管理', Users],
+  ['设备管理', Monitor],
+  ['打印任务', Printer],
+  ['厨房配置', ChefHat],
+  ['云端连接', Cloud],
+  ['系统维护', Wrench],
+  ['操作记录', ClipboardList],
+] as const
+export function SettingsPanel({
+  api,
+  close,
+  leave,
+}: {
+  api: Store
+  close: () => void
+  leave: RefObject<((next: () => void) => boolean) | null>
+}) {
+  const access = useContext(SettingsAccess)
+  const body = useRef<HTMLDivElement>(null)
+  const [proceed, ask] = useState<() => void>()
   const state = api.state!
   const rows = state.settings
   const [start] = useState(rows?.[0])
   const [revision] = useState(state.catalog.revision)
   const [data, set] = useState(start?.data)
-  const [tab, show] = useState(start?.data.rules.some((r) => r.productId === '') ? 3 : 0)
+  const memory = api.station ? 'settings-tab:' + api.station.session.employeeId : ''
+
+  const remembered = Number(sessionStorage.getItem(memory))
+  const initial =
+    access && access.pane !== null && access.pane >= 0
+      ? access.pane
+      : start?.data.rules.some((r) => r.productId === '')
+        ? 3
+        : remembered
+  const [tab, selectTab] = useState(
+    !api.station
+      ? initial
+      : !api.station.manager ||
+          !items[initial] ||
+          initial === 5 ||
+          (initial === 8 && !state.m7?.simulation)
+        ? 0
+        : initial,
+  )
+  function show(index: number) {
+    if (memory && index !== 5) {
+      sessionStorage.setItem(memory, String(index))
+      access?.select(index)
+    }
+    selectTab(index)
+  }
   const consent = useConsent()
   const prefs = usePreferences()
+  useLayoutEffect(() => {
+    body.current
+      ?.closest('.settings')
+      ?.querySelector('.setting-tabs [aria-pressed=true]')
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [tab])
+
+  const dirty = !!data && JSON.stringify(data) !== JSON.stringify(start?.data)
+  function protect(next: () => void) {
+    if (api.busy || access?.pending) return false
+    if (api.station?.manager && (dirty || body.current?.querySelector('[data-unsaved=true]'))) {
+      ask(() => next)
+      return false
+    }
+    return true
+  }
+  useLayoutEffect(() => {
+    leave.current = protect
+    return () => {
+      leave.current = null
+    }
+  })
   if (api.station && !api.station.manager)
     return (
-      <Modal title={translate('设置')} api={api} close={close}>
+      <SettingsFrame title={translate('设置')} api={api} close={close}>
         <Preferences limited />
-      </Modal>
+      </SettingsFrame>
     )
   if (!data || !rows || !start)
     return (
-      <Modal title={translate('设置')} api={api} close={close}>
+      <SettingsFrame title={translate('设置')} api={api} close={close}>
         <p>{translate('请升级门店核心服务后刷新')}</p>
-      </Modal>
+      </SettingsFrame>
     )
   const stale = start.version !== rows[0]?.version || revision !== state.catalog.revision
-  const dirty = JSON.stringify(data) !== JSON.stringify(start.data)
+
   const issue = settingsIssue(data)
   const update = (patch: Partial<Settings>) => {
     consent.reset()
@@ -664,29 +798,137 @@ export function SettingsPanel({ api, close }: { api: Store; close: () => void })
     if (await api.submit({ kind: 'settings', data, version: start.version, revision, ...consent.auth }))
       close()
   }
+  function switchTo(index: number) {
+    if (index === tab) return
+    if (tab === 5 && index < 5) {
+      show(index)
+      return
+    }
+    const move = () => show(index)
+    if (protect(move)) move()
+  }
+  function menu(index: number) {
+    const [label, Icon] = items[index]!
+    return (
+      <button
+        key={index}
+        aria-pressed={tab === index}
+        className={tab === index ? 'primary' : 'secondary'}
+        onClick={() => switchTo(index)}
+      >
+        <Icon size={17} />
+        {translate(index === 2 ? '本机偏好' : label)}
+      </button>
+    )
+  }
+  const saveAction = proceed
+    ? body.current?.querySelector<HTMLButtonElement>('[data-save]:enabled')
+    : null
+  const staff =
+    tab === 9
+      ? 'team'
+      : tab === 10
+        ? 'devices'
+        : tab === 11
+          ? 'jobs'
+          : tab === 12
+            ? 'kitchen'
+            : tab === 15
+              ? 'audit'
+              : undefined
   return (
-    <Modal
+    <SettingsFrame
       title={translate('设置')}
       api={api}
       close={() => {
-        if (!dirty || window.confirm(translate('放弃未保存的门店设置？'))) close()
+        if (api.station) {
+          if (protect(close)) close()
+        } else if (!dirty || window.confirm(translate('放弃未保存的门店设置？'))) close()
       }}
     >
-      <div className="settings">
+      <Dialog.Root
+        open={!!proceed}
+        onOpenChange={(open) => {
+          if (!open) ask(undefined)
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="overlay" />
+          <Dialog.Content className="modal settings-confirm">
+            <Dialog.Title>{translate('有未保存的修改')}</Dialog.Title>
+            <Dialog.Description>{translate('离开前请保存或放弃修改')}</Dialog.Description>
+            <div className="row">
+              <button className="secondary" onClick={() => ask(undefined)}>
+                {translate('继续编辑')}
+              </button>
+              <button
+                className="secondary"
+                onClick={() => {
+                  set(start.data)
+                  consent.reset()
+                  ask(undefined)
+                  proceed?.()
+                }}
+              >
+                {translate('放弃修改')}
+              </button>
+              {((dirty && !issue && !stale && tab !== 5) || saveAction) && (
+                <button
+                  className="primary"
+                  onClick={() => {
+                    ask(undefined)
+                    if (dirty) show(5)
+                    else saveAction?.click()
+                  }}
+                >
+                  {translate('保存修改')}
+                </button>
+              )}
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+      <div className="settings" data-unsaved={dirty}>
         <div className="setting-tabs">
-          {api.station && (
-            <button className="secondary" disabled={dirty} onClick={() => api.station?.manage(true)}>
-              {translate('本机设置')}
-            </button>
-          )}
-          {tabs.map(([label, Icon], i) => (
-            <button className={tab === i ? 'primary' : 'secondary'} key={label} onClick={() => show(i)}>
-              <Icon size={17} />
-              {translate(label)}
-            </button>
-          ))}
+          {api.station
+            ? sections.map(([label, indices]) => (
+                <div className="setting-group" key={label}>
+                  <strong>{translate(label)}</strong>
+                  {indices.filter((i) => i !== 8 || state.m7?.simulation).map(menu)}
+                </div>
+              ))
+            : tabs.map(([label, Icon], i) => (
+                <button
+                  className={tab === i ? 'primary' : 'secondary'}
+                  key={label}
+                  onClick={() => show(i)}
+                >
+                  <Icon size={17} />
+                  {translate(label)}
+                </button>
+              ))}
         </div>
-        <div className="settings-body" key={tab}>
+        <div
+          className={'settings-body' + (tab >= 6 ? ' setting-module' : '')}
+          key={tab}
+          ref={body}
+          onChangeCapture={(e) => {
+            const form = (e.target as HTMLElement).closest('.settings-staff form')
+            if (form) form.setAttribute('data-unsaved', 'true')
+          }}
+        >
+          {api.station && <h2>{translate(tab === 2 ? '本机偏好' : items[tab]![0])}</h2>}
+          {staff && access?.render(staff)}
+          {tab === 6 && <M8 section="cost" api={api} close={close} />}
+          {tab === 7 && <M8 section="drawers" api={api} close={close} />}
+          {tab === 8 && <ReaderSettings api={api} />}
+          {tab === 13 && <CloudConnection api={api} />}
+          {tab === 14 && (
+            <div className="ops-panel">
+              <M12 api={api} close={close} />
+            </div>
+          )}
+          {tab === 1 && api.station && <M8 section="settings" api={api} close={close} />}
           {tab === 0 && <Profile data={data} update={update} />}
           {tab === 1 && api.station && (
             <label>
@@ -765,7 +1007,7 @@ export function SettingsPanel({ api, close }: { api: Store; close: () => void })
             </>
           )}
         </div>
-        {tab !== 2 && (
+        {tab !== 2 && tab < 6 && (
           <div className="row gap-3">
             <span className={issue || stale ? 'warning' : 'muted'}>
               {translate(
@@ -793,6 +1035,6 @@ export function SettingsPanel({ api, close }: { api: Store; close: () => void })
           </div>
         )}
       </div>
-    </Modal>
+    </SettingsFrame>
   )
 }

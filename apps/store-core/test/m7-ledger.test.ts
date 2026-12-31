@@ -1,4 +1,5 @@
-﻿import { expect, it } from 'vitest'
+﻿import { later } from './later.ts'
+import { expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -18,7 +19,8 @@ it('C05 registration rolls back both tables and preserves cash history', async (
   try {
     const sealed = sql.prepare('SELECT report FROM days WHERE closed IS NOT NULL').all()
     sql.exec(
-      "DROP TABLE m7_ops; DROP TABLE m7_config; DELETE FROM kysely_migration WHERE name='021_payments'; CREATE TRIGGER stop BEFORE INSERT ON kysely_migration WHEN NEW.name='021_payments' BEGIN SELECT RAISE(ABORT,'registration'); END",
+      later +
+        "DROP TABLE m7_ops; DROP TABLE m7_config; DELETE FROM kysely_migration WHERE name='021_payments'; CREATE TRIGGER stop BEFORE INSERT ON kysely_migration WHEN NEW.name='021_payments' BEGIN SELECT RAISE(ABORT,'registration'); END",
     )
     await expect(initialize(file, true)).rejects.toThrow('registration')
     expect(sql.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'm7_%'").all()).toEqual([])

@@ -6,7 +6,9 @@ import { serve } from '../../apps/pos/test/preview.ts'
 import type * as Core from '../../apps/store-core/src/server.ts'
 import { confirmTable } from './dining.ts'
 const compiled = '../../apps/store-core/dist/server.js'
-const { createServer }: typeof Core = await import(compiled)
+import { previousMerchant } from '../testing/legacy.ts'
+const core: typeof Core = await import(compiled)
+const createServer = previousMerchant(core.createServer)
 
 const test = base.extend<{ station: string }>({
   station: async ({ page }, use) => {
@@ -71,7 +73,7 @@ function terminal(page: Page) {
   async function login(value: string) {
     await expect(pad).toBeVisible()
     await page.keyboard.type(value)
-    await expect(button('员工与设备')).toBeVisible()
+    await expect(button('员工与设备').or(page.getByRole('dialog')).first()).toBeVisible()
   }
   return { button, pad, login }
 }
@@ -85,15 +87,18 @@ test('M5 I05 A01 · a private dish follows its operator and never follows a clos
   await login('0358')
   await button('开启营业日').click()
   await expect(button(/A03/)).toContainText('空闲')
+  await button('员工与设备').click()
+  await button('返回收银').click()
   await button(/A03/).click()
   await confirmTable(page, 2)
   await button(/C12/).click()
   await button(/酸辣汤/).click()
   await button(/炒饭/).click()
-  await page.getByRole('dialog').getByRole('button', { name: '员工与设备' }).click()
-  await button('返回收银').click()
+  await page.keyboard.press('F12')
+  await login('0358')
   await expect(button(/加入订单.*14.45/)).toBeEnabled()
   await page.keyboard.press('F12')
+  await expect(page.getByRole('group', { name: '请输入员工 PIN' })).toBeVisible()
   const projection = page.waitForResponse((r) => r.url().endsWith('/api/state') && r.status() === 200)
   await login('3850')
   const snapshot = await (await projection).json()
@@ -161,9 +166,9 @@ test('M5 D02 D03 D04 · pair, customize local policy, cancel and revoke', async 
     await expect(other.getByText(/员工与设备.*设备管理.*生成配对码/)).toBeVisible()
     await expect(other.getByRole('button', { name: '配对本机' })).toBeInViewport({ ratio: 1 })
     await other.screenshot({ path: info.outputPath('pair-help.png') })
-    await other.getByRole('button', { name: 'English' }).click()
+    await other.getByLabel('语言 / Language').selectOption('en')
     await expect(other.getByText(/Staff & devices.*Devices.*Issue pairing code/)).toBeVisible()
-    await other.getByRole('button', { name: '中文' }).click()
+    await other.getByLabel('语言 / Language').selectOption('zh')
     await other.getByLabel('配对码', { exact: true }).fill(code)
     const b = terminal(other)
     await b.button('配对本机').click()
@@ -200,7 +205,7 @@ test('M5 I05 · explicit continue bypasses one send, payment waits for change co
   await expect(page).toHaveURL(station)
   await login('0358')
   await button('设置').click()
-  await button('本机设置').click()
+  await button('设备管理').click()
   await button('设备设置').click()
   await page.getByLabel('默认首页').selectOption('floor')
   await button('恢复默认').click()
@@ -310,7 +315,7 @@ test('M5 A03 A09 · owner must reverify settings and can trace the change', asyn
   await button('设置').click()
   await button('营业设置').click()
   await expect(mode).toHaveValue('strict')
-  await button('关闭').click()
+  await button('返回收银').click()
   await button('审计').click()
   await page.getByLabel('结果').selectOption('success')
   await button('查询').click()
@@ -326,7 +331,7 @@ test('M5 I05 · language follows the terminal through manual lock, login and rel
   await button(/周店主/).click()
   await expect(pad).toBeVisible()
   await expect.soft(page.getByRole('alert')).toHaveCount(0, { timeout: 600 })
-  await button('English').click()
+  await page.getByLabel('语言 / Language').selectOption('en')
   const englishPad = page.getByRole('group', { name: 'Enter staff PIN' })
   await englishPad.focus()
   await page.keyboard.type('0358')
@@ -337,7 +342,7 @@ test('M5 I05 · language follows the terminal through manual lock, login and rel
   await expect(page.getByRole('alert')).toContainText('Invalid PIN. Try again.')
   await page.keyboard.type('0358')
   await button('Settings').click()
-  await button('Preferences').click()
+  await button('Local preferences').click()
   await button('简体中文').click()
   await page.keyboard.press('F12')
   await expect(pad).toBeVisible()

@@ -16,6 +16,7 @@ function replace<T>(rows: T[], i: number, value: T) {
 }
 
 export function KitchenConfigEditor({ token, t }: { token: string; t: Labels }) {
+  const [original, setOriginal] = useState('')
   const [draft, setDraft] = useState<Published>()
   const [preview, show] = useState<KitchenPreview[]>()
   const [pending, remember] = useState<Publish>()
@@ -30,6 +31,7 @@ export function KitchenConfigEditor({ token, t }: { token: string; t: Labels }) 
     kitchenRequest<Published>(token, { action: 'config' })
       .then((data) => {
         if (!current) return
+        setOriginal(JSON.stringify(data.config))
         setDraft({ config: data.config, version: data.version })
         show(undefined)
         report('loaded')
@@ -94,6 +96,7 @@ export function KitchenConfigEditor({ token, t }: { token: string; t: Labels }) 
     try {
       if (request) {
         const result = await kitchenRequest<{ version: number }>(token, request)
+        setOriginal(JSON.stringify(config))
         setDraft({ config, version: result.version })
         remember(undefined)
         show(undefined)
@@ -134,7 +137,7 @@ export function KitchenConfigEditor({ token, t }: { token: string; t: Labels }) 
     edit({ printers: replace(config.printers, i, value) })
   const patchRule = (i: number, value: Rule) => edit({ rules: replace(config.rules, i, value) })
   return (
-    <div className="kc-editor">
+    <div className="kc-editor" data-unsaved={JSON.stringify(config) !== original}>
       <div className="id-row kc-toolbar">
         <h2>{t('厨房配置', 'Kitchen setup')}</h2>
         <span className="badge">v{version}</span>
@@ -149,6 +152,7 @@ export function KitchenConfigEditor({ token, t }: { token: string; t: Labels }) 
         <button
           className="primary"
           disabled={loading || (!pending && !ready)}
+          data-save
           onClick={() => void run(true)}
         >
           {pending ? t('核实原发布', 'Verify publication') : t('发布配置', 'Publish configuration')}

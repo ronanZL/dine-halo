@@ -9,7 +9,7 @@ import { attempt, identityKey, paired } from '../sessions/index.ts'
 
 type Employee = Selectable<Schema['employees']>
 type Current = { actor: Employee; device: Schema['identity_devices'] }
-type Route = 'command' | 'contact'
+type Route = 'command' | 'contact' | 'm8'
 type Scope = 'manager' | 'assistance' | 'receiver' | 'restock'
 type Request = {
   id: string
@@ -41,6 +41,18 @@ function describe(current: Current, route: unknown, input: unknown, scopes: unkn
     new Set(scopes).size !== scopes.length
   )
     return
+  if (route === 'm8') {
+    if (
+      !['cashier', 'manager', 'owner'].includes(current.actor.role) ||
+      scopes.length !== 1 ||
+      scopes[0] !== 'manager' ||
+      typeof input.id !== 'string' ||
+      !/^[-_a-zA-Z0-9]{1,100}$/.test(input.id) ||
+      !['expense', 'packaging', 'transfer', 'reverse'].includes(String(input.action))
+    )
+      return
+    return { target: input.id, orderId: null, receiver: null }
+  }
   const bound = { ...input, actor: current.actor.id, terminal: 'POS-' + current.device.id }
   if (
     route === 'contact' &&
@@ -185,7 +197,7 @@ export async function createApprovals(db: DB, path: string) {
         if (
           Object.keys(input).length !== 4 ||
           !record(payload) ||
-          (route !== 'command' && route !== 'contact')
+          (route !== 'command' && route !== 'contact' && route !== 'm8')
         )
           return deny(400, 'INVALID')
         const details = describe(current, route, payload, scopes)

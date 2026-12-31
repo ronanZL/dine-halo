@@ -5,6 +5,7 @@ import { Rejected, requireRule } from './errors.ts'
 import type { DB, Tx } from './schema.ts'
 import { recordCash } from '../modules/billing/index.ts'
 import { dispatch } from '../dispatch.ts'
+import { beforeShift } from '../modules/m8/index.ts'
 import { watchEarlierOrders } from '../modules/dining/index.ts'
 import { syncKitchen, receiptJobs, guardPickup, confirmCarry } from '../modules/kitchen/index.ts'
 
@@ -83,6 +84,7 @@ export async function execute(
         (c.kind === 'takePayment' && c.method === 'card')
       )
         requireRule(authorize, 'FORBIDDEN')
+      if (authorize) await beforeShift(tx, c, at)
       const refreshFloor = await watchEarlierOrders(tx, c)
       if (authorize && c.kind === 'pickup') await guardPickup(tx, c, Date.parse(at))
       const { diningChange, portionChange, orderTransition, ...receipt } = await dispatch(

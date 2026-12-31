@@ -58,7 +58,7 @@ test('M6 B01 B02 · kitchen preview, missing station, lost publication reply', a
     await button('预演分单').click()
     await expect(page.getByText('缺少路由', { exact: true }).first()).toBeVisible()
     await expect(button('发布配置')).toBeDisabled()
-    await button('English').click()
+    await page.getByLabel('语言 / Language').selectOption('en')
     await expect(button('Publish configuration')).toBeDisabled()
   } finally {
     await page.close()

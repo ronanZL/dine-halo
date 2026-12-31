@@ -97,10 +97,10 @@ test('M6 A03–A05 · station access, reassignment and revocation without push',
     await approve('编辑员工')
     await login()
     await expect(screen.getByText('全部档口', { exact: true })).toBeVisible()
-    await screen.getByRole('button', { name: 'English' }).tap()
+    await screen.getByLabel('语言 / Language').selectOption('en')
     await expect(screen.getByText('All stations', { exact: true })).toBeVisible()
     await screen.screenshot({ path: info.outputPath('m6-expo.png') })
-    await screen.getByRole('button', { name: '中文' }).tap()
+    await screen.getByLabel('语言 / Language').selectOption('zh')
     await button('设备管理').click()
     await page
       .getByRole('article')

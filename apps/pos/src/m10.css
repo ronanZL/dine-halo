@@ -1,0 +1,41 @@
+﻿.m10 fieldset {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.m10 input,
+.m10 select {
+  background: white;
+  border: 1px solid var(--line);
+  padding: 10px;
+  min-height: 46px;
+  border-radius: 8px;
+  max-width: 100%;
+}
+.m10 article,
+.m10 details {
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--wash);
+}
+.m10 form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.m10 label {
+  display: grid;
+  gap: 5px;
+}
+.m10 button {
+  margin: 4px;
+  padding: 8px 12px;
+}
+.m10 summary {
+  font-weight: bold;
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}

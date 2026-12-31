@@ -1,3 +1,4 @@
+import { sql } from 'kysely'
 import { validEmployeeCommand, validEmployeeContact, type ApprovalMode } from '@dinehalo/contracts'
 import { claimsIdentity, filterState, canInitiate } from '../modules/access/index.ts'
 import { settingsArchive, activeSettings } from '../modules/settings/index.ts'
@@ -22,17 +23,33 @@ import {
   carryPreview,
 } from '../modules/kitchen/index.ts'
 
+import { activeDrawer, m8, blindCount } from '../modules/m8/index.ts'
+import type { createSync } from '../modules/m9/index.ts'
+import { m10 } from '../modules/m10/index.ts'
+import { m12 } from '../modules/m12/index.ts'
 export type StoreJob = {
   kind: 'store'
   route:
-    'events' | 'state' | 'archive' | 'command' | 'contact' | 'approval' | 'audit' | 'receipt' | 'kitchen'
+    | 'events'
+    | 'state'
+    | 'archive'
+    | 'command'
+    | 'contact'
+    | 'approval'
+    | 'audit'
+    | 'receipt'
+    | 'kitchen'
+    | 'm8'
+    | 'm9'
+    | 'm10'
+    | 'm12'
   approval?: string
   device: string
   token: string
   requestId: string
   input?: unknown
 }
-export type StoreReply = { status: number; body: unknown }
+export type StoreReply = { restart?: boolean; status: number; body: unknown }
 
 export async function runStore(
   db: DB,
@@ -40,7 +57,8 @@ export async function runStore(
   job: StoreJob,
   mode: ApprovalMode,
   approvals: Awaited<ReturnType<typeof createApprovals>>,
-): Promise<StoreReply> {
+  sync: ReturnType<typeof createSync>,
+): Promise<StoreReply | (() => Promise<StoreReply>)> {
   const { device, token, input, requestId, route } = job
   const deny = (status: number, code = 'FORBIDDEN') => ({
     status,
@@ -72,6 +90,12 @@ export async function runStore(
       .execute()
     return deny(status, code)
   }
+  if (
+    ['m8', 'm9', 'm10', 'command', 'kitchen'].includes(route) &&
+    (await sql`select 1 from m12_config where key='maintenance' and value!=''`.execute(db)).rows.length
+  )
+    return deny(409, 'MAINTENANCE')
+  if (route !== 'm8' && (await blindCount(db, actor.id))) return deny(423, 'COUNTING')
   if (route === 'kitchen') {
     if (!validKitchenRequest(input)) return rejected(400, 'INVALID')
     if (input.action === 'scope') {
@@ -142,6 +166,49 @@ export async function runStore(
     }
   }
   if (actor.role === 'kitchen' || actor.role === 'expo') return rejected()
+  const ctx = { actor: actor.id, terminal: 'POS-' + current.device.id, role: actor.role, requestId }
+  if (route === 'm8') {
+    const grant =
+      job.approval && input && typeof input === 'object'
+        ? approvals.resolve(current, token, job.approval, 'm8', input)
+        : undefined
+    const result = await m8(db, input, {
+      ...ctx,
+      approve: async (tx) => {
+        requireRule(grant && grant.scopes.includes('manager'), 'APPROVAL_REQUIRED')
+        await approvals.consume(tx, grant)
+        return grant.approver
+      },
+    })
+    if (grant) approvals.finish(grant.id)
+    return result
+  }
+  if (route === 'm9') {
+    const action = (input as { action?: string })?.action
+    if (
+      !management &&
+      !(actor.role === 'cashier' && action && ['alerts', 'orders', 'sync'].includes(action))
+    )
+      return rejected()
+    return () =>
+      sync.request(input, {
+        ...ctx,
+        verify: async (tx) => {
+          const live = await lookup(tx, device, token, Date.now())
+          requireRule(
+            live && live.actor.id === actor.id && ['manager', 'owner'].includes(live.actor.role),
+            'FORBIDDEN',
+          )
+          if (
+            (await sql`select 1 from m12_config where key='maintenance' and value!=''`.execute(tx)).rows
+              .length
+          )
+            throw Error('MAINTENANCE')
+        },
+      })
+  }
+  if (route === 'm10') return actor.role === 'server' ? rejected() : m10(db, input, ctx)
+  if (route === 'm12') return management ? m12(db, input, ctx) : rejected()
   if (route === 'receipt') {
     if (
       !input ||
@@ -220,6 +287,13 @@ export async function runStore(
   if (route === 'state') {
     const state = await db.transaction().execute(async (tx) => {
       const data = await snapshot(tx, mode, true)
+      data.drawer = await activeDrawer(tx, actor.id, 'POS-' + current.device.id)
+      if (
+        actor.role !== 'server' &&
+        (await sql`select 1 from m12_config where key='layout' and value='dispatch'`.execute(tx)).rows
+          .length
+      )
+        data.dispatchFirst = true
       const day = data.days.find((d) => !d.closed)
       if (day && management && data.closing) {
         const kitchen = await carryPreview(tx, day.id)

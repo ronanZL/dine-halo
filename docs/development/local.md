@@ -8,7 +8,9 @@
 
 ## M7 升级与复跑
 
-当前版本迁移至 021_payments。首次升级前停服，一致备份门店库及配套身份和联系方式密钥。迁移登记和导入同一事务，失败回滚后修复重试。旧现金流水按原命令和分配建立索引，历史封存不重算，升级不生成渠道任务。无自动降级，产生新交易后不可用旧库覆盖。
+[M8.1 高风险现金与迁移验证](../specs/m8-1.md)已完成 L3，连续普通子阶段数 0。
+
+当前版本迁移至 027_online。021_payments 后依次新增 022_shifts、023_sources、024_cloud、025_ops、026_shift_policy（新店开班约束与旧店兼容）和 027_online（网页接单默认暂停、履约确认进度及开关回执）。[门店与恢复](m8-m13-manual.md) · [本机 PostgreSQL](m9-cloud.md) · [批次验证](m8-m13-plan.md)。首次升级前停服，一致备份门店库及配套身份和联系方式密钥。迁移登记和导入同一事务，失败回滚后修复重试。旧现金流水按原命令和分配建立索引，历史封存不重算，升级不生成渠道任务。无自动降级，产生新交易后不可用旧库覆盖。
 
 按[模拟门店操作指南](m7-manual.md)使用隔离环境，切勿把普通库和模拟库互换。运行时产物仅限本工作树。复跑用 `pnpm shared`、`pnpm --filter @dinehalo/store-core exec vitest run test/m7`、`pnpm build`、`pnpm exec playwright test m7-payment.spec.ts --output=.local/test/m7-edge`。批次交付按[验证记录](m7-plan.md)运行全量。
 

@@ -23,6 +23,24 @@ export function storeNetwork(mode: string, host: string | undefined, port: numbe
     throw Error('Invalid Store Host certificate')
   return { host, tls: { authority: host + (port === 443 ? '' : ':' + port), cert, key } }
 }
+// Only the isolated development store uses the credentials created by m9-pg.ps1.
+export function localCloud(file: string, env: NodeJS.ProcessEnv) {
+  if (['STORE', 'TOKEN', 'URL', 'GENERATION'].some((key) => env['DINEHALO_CLOUD_' + key] !== undefined))
+    return 'explicit'
+  if (!existsSync(file)) return 'missing'
+  try {
+    const { host } = JSON.parse(readFileSync(file, 'utf8'))
+    if (typeof host !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(host))
+      return 'invalid'
+    env.DINEHALO_CLOUD_STORE = 'pine-garden'
+    env.DINEHALO_CLOUD_URL = 'http://127.0.0.1:4389'
+    env.DINEHALO_CLOUD_GENERATION = '1'
+    env.DINEHALO_CLOUD_TOKEN = host
+    return 'loaded'
+  } catch {
+    return 'invalid'
+  }
+}
 export function config() {
   const root = fileURLToPath(new URL('../../../', import.meta.url))
   const env = join(root, '.env')
@@ -39,6 +57,12 @@ export function config() {
   const approvalMode = process.env.DINEHALO_APPROVAL_MODE ?? 'relaxed'
   if (approvalMode !== 'relaxed' && approvalMode !== 'tiered' && approvalMode !== 'strict')
     throw Error('Invalid DINEHALO_APPROVAL_MODE')
+  if (mode === 'm7') {
+    const result = localCloud(join(root, '.local', 'cloud-dev.json'), process.env)
+    if (result === 'loaded') console.log('已读取本工作树的模拟门店云端配置，连接状态请在设置中核对。')
+    if (result === 'invalid')
+      console.warn('云端开发配置无效，仍可本地营业。请检查 .local/cloud-dev.json。')
+  }
   const dir = join(root, '.local', mode)
   const pointer = join(dir, 'active')
   const name = mode === 'demo' && existsSync(pointer) ? readFileSync(pointer, 'utf8').trim() : 'store'

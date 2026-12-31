@@ -24,7 +24,7 @@ function makeStation(
   token: string,
   lock: () => void,
   logout: () => void,
-  manage: (local?: boolean) => void,
+  manage: (target?: 'devices' | 'team' | 'jobs' | 'kitchen') => void,
 ) {
   const key = session.employeeId
   const fields = new Map<string, unknown>()
@@ -117,7 +117,11 @@ function makeStation(
       }
       privateDrafts.delete(key)
       useNav.setState({
-        page: valid ? old.page : fallback,
+        page: sessionStorage.getItem('m8:' + session.deviceId + ':' + session.employeeId + '-blind')
+          ? 'drawer'
+          : valid
+            ? old.page
+            : fallback,
         orderId: valid ? old.orderId : undefined,
         guard: undefined,
       })
@@ -142,7 +146,7 @@ export function Station({
   token: string
   lock: () => void
   logout: () => void
-  manage: (local?: boolean) => void
+  manage: (target?: 'devices' | 'team' | 'jobs' | 'kitchen') => void
   children: ReactNode
 }) {
   const [client] = useState(() => new QueryClient())
@@ -226,8 +230,6 @@ export function useResume(state: State | undefined, page: Page, orderId?: string
       <button className="secondary" onClick={() => resume('discard')}>
         {en() ? 'Discard draft' : '放弃草稿'}
       </button>
-      <button onClick={() => station.manage()}>{en() ? 'Staff & devices' : '员工与设备'}</button>
-      <button onClick={station.lock}>{en() ? 'Lock' : '锁屏'}</button>
     </section>
   )
 }

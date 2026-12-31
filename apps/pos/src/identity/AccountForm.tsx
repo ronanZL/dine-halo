@@ -415,7 +415,11 @@ export function AccountForm({
               {t('取消', 'Cancel')}
             </button>
           )}
-          <button className="primary" type="submit">
+          <button
+            className="primary"
+            type="submit"
+            data-save={kind === 'create' || kind === 'update' ? true : undefined}
+          >
             {kind === 'create'
               ? t('确认新增', 'Confirm addition')
               : kind === 'changePin'

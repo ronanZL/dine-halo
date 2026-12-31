@@ -66,12 +66,33 @@ const mode: ApprovalMode = workerData.approvalMode
 if (lookup) await db.transaction().execute(recoverSending)
 if (lab) await db.transaction().execute(recoverQueued)
 let queue = Promise.resolve()
+import { tickM8 } from '../modules/m8/index.ts'
+import { createSync } from '../modules/m9/index.ts'
+let nextOpeningCheck = 0
+let closing = false
+const sync = createSync(db, (fn) => {
+  if (closing) return Promise.reject(Error('CLOSED'))
+  const work = queue.then(() => {
+    if (closing) throw Error('CLOSED')
+    return fn()
+  })
+  queue = work.then(
+    () => {},
+    () => {},
+  )
+  return work
+})
+if (lookup) sync.start()
 port.on('message', ({ job, id }: { job: Job; id: number }) => {
   // Do not interleave commands while Kysely yields between statements.
   queue = queue
     .then(async () => {
       let value: Reply['value'] = true
       if (job.kind !== 'close' && !identity) await purge(db)
+      if (lookup && job.kind === 'claimPrint' && Date.now() >= nextOpeningCheck) {
+        nextOpeningCheck = Date.now() + 15000
+        await tickM8(db, new Date().toISOString())
+      }
       if (job.kind === 'pollChannel' && lab) {
         value = await processChannel(db, lab)
       } else if (job.kind === 'claimPrint' && lookup) {
@@ -82,7 +103,23 @@ port.on('message', ({ job, id }: { job: Job; id: number }) => {
           .execute((tx) => finishJob(tx, job.id, job.outcome, job.detail, Date.now()))
       } else if (job.kind === 'store' && lookup && approvals) {
         if (job.route !== 'events') await purge(db)
-        value = await runStore(db, lookup, job, mode, approvals)
+        const response = await runStore(db, lookup, job, mode, approvals, sync)
+        if (typeof response === 'function') {
+          void response()
+            .then((value) => port.postMessage({ id, value }))
+            .catch(() => port.postMessage({ id, error: 'Cloud operation failed' }))
+          return
+        }
+        value = response
+        if (
+          response.status === 200 &&
+          (job.route === 'command' ||
+            (['kitchen', 'm10', 'm12', 'm8'].includes(job.route) &&
+              job.input &&
+              typeof job.input === 'object' &&
+              'commandId' in job.input))
+        )
+          sync.changed()
       } else if (job.kind === 'identity') {
         if (!identity) throw Error('Identity mode required')
         value = await identity(job)
@@ -92,6 +129,8 @@ port.on('message', ({ job, id }: { job: Job; id: number }) => {
       if (job.kind === 'archive') value = await db.transaction().execute(settingsArchive)
       if (job.kind === 'state') value = await db.transaction().execute((tx) => snapshot(tx, mode))
       if (job.kind === 'close') {
+        closing = true
+        sync.stop()
         lab?.close()
         await db.destroy()
         releaseInstance?.()

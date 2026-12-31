@@ -35,7 +35,7 @@ export async function initContacts(db: DB, path: string) {
 export function contactsEnabled() {
   return !!key
 }
-function encrypt(value: string, scope: string) {
+export function encrypt(value: string, scope: string) {
   requireRule(key, 'CONTACT_UNAVAILABLE')
   const iv = randomBytes(12)
   const c = createCipheriv('aes-256-gcm', key, iv)
@@ -43,7 +43,7 @@ function encrypt(value: string, scope: string) {
   const body = Buffer.concat([c.update(value, 'utf8'), c.final()])
   return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64url')
 }
-function decrypt(cipher: string, scope: string) {
+export function decrypt(cipher: string, scope: string) {
   requireRule(key, 'CONTACT_UNAVAILABLE')
   try {
     const buf = Buffer.from(cipher, 'base64url')

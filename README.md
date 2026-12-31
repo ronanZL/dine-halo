@@ -1,6 +1,8 @@
 # DineHalo · 北美中餐 POS
 
-**M7 银行卡与小费 · [本地模拟试用](docs/development/m7-manual.md)**　[九项产品决策](docs/specs/m7.md) · [42 项验收场景](docs/specs/m7-acceptance.md) · [分阶段计划](docs/development/m7-plan.md)。在本树构建后运行 `node tooling/m7/start.mjs`，默认使用 [4370 端口](http://127.0.0.1:4370/)。模拟库独立，只用虚构资料，真实渠道另验。
+**M8–M13 本机候选版**　[收银、交班和运维试用](docs/development/m8-m13-manual.md) · [云端菜单与网页下单](docs/development/m9-cloud.md) · [A–D 演练与首店缺口](docs/development/m13-verification.md)。[M8.1](docs/specs/m8-1.md) 从左侧「钱箱」或顶部钱箱状态进入，报表与日结在「营业」。仅供虚构门店验证，首店暂缓切换。
+
+**M7 银行卡与小费 · [本地模拟试用](docs/development/m7-manual.md)**　[九项产品决策](docs/specs/m7.md) · [42 项验收场景](docs/specs/m7-acceptance.md) · [分阶段计划](docs/development/m7-plan.md)。在本树构建后运行 `pnpm dev:store`，默认使用 [4370 端口](http://127.0.0.1:4370/)。模拟库独立，只用虚构资料，真实渠道另验。
 
 **M6 厨房与出餐 · 本机验收**　[研发收尾、运行包与 L4 清单](docs/development/m6-release.md)　[分厨、打印、厨显、核对和日结](docs/development/m6-kitchen.md) · [岗位与升级](docs/development/m6-identity.md) · [总体规格](docs/specs/m6.md) · [验收](docs/specs/m6-acceptance.md) · [实施记录](docs/development/m6-plan.md)。升级至 020_dispatch 前停服并一致备份。营业模式发布打印设备后会真实发送。实体设备和现场恢复待验，暂缓门店发布。
 
@@ -38,7 +40,7 @@ pnpm dev
 
 打开[收银终端](http://127.0.0.1:5173)，[Store Core 健康检查](http://127.0.0.1:4310/api/health) 应返回 ok。如果本树 `.env` 使用了其他端口，请以终端输出的 Local 与 Store Core 地址为准。启动时自动迁移当前工作树的 `.local/dev/store.sqlite`，空库仅初始化虚构门店、菜单及桌台。无须单独建表或手动播种。按 Ctrl+C 停止，重新启动可核对历史。每个新 PowerShell 窗口先激活工具链。
 
-单独启动用 `pnpm dev:store` 或 `pnpm dev:pos`。端口冲突时在当前窗口设置 `$env:STORE_PORT='4311'` 和 `$env:POS_PORT='5174'`，两个应用用同一组值。也可以复制 .env.example 到根目录 .env。没有登录或设备认证，请保持本机回环访问。
+分开启动时，后端源码监听用 `pnpm dev:core`，前端用 `pnpm dev:pos`。端口冲突时在当前窗口设置 `$env:STORE_PORT='4311'` 和 `$env:POS_PORT='5174'`，两个应用用同一组值。也可以复制 .env.example 到根目录 .env。没有登录或设备认证，请保持本机回环访问。
 
 **M3.8 质量收尾 · 本机演示**　[手动核验](docs/development/m3-8-review.md) · [规格](docs/specs/m3-8.md) · [验收](docs/specs/m3-8-acceptance.md) · [分步实施计划](docs/development/m3-8-plan.md)
 

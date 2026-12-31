@@ -15,7 +15,23 @@ export function orderLabel(order: OrderView) {
       String(order.pickup).padStart(3, '0')
   )
 }
-export type Page = 'pickup' | 'book' | 'quick' | 'floor' | 'kitchen' | 'history' | 'audit' | 'report'
+export type Page =
+  | 'drawer'
+  | 'web'
+  | 'platform'
+  | 'dispatch'
+  | 'maintenance'
+  | 'setup'
+  | 'drawers'
+  | 'cloud'
+  | 'pickup'
+  | 'book'
+  | 'quick'
+  | 'floor'
+  | 'kitchen'
+  | 'history'
+  | 'audit'
+  | 'report'
 type Navigation = {
   guard?: (() => boolean) | undefined
   page: Page
@@ -195,17 +211,8 @@ export function Modal({
         <Dialog.Content className="modal" aria-describedby={undefined}>
           <div className="row">
             <Dialog.Title>{title}</Dialog.Title>
-            {api.state?.m7?.simulation && <span className="badge warning">{translate('模拟支付')}</span>}
-            {api.station && (
-              <>
-                <button
-                  disabled={api.offline || api.busy || !!api.uncertain}
-                  onClick={() => api.station?.manage()}
-                >
-                  {translate('员工与设备')}
-                </button>
-                <button onClick={api.station.lock}>{translate('锁屏')}</button>
-              </>
+            {api.state?.m7?.simulation && (
+              <span className="badge warning ml-auto">{translate('模拟支付')}</span>
             )}
             <Dialog.Close disabled={api.busy} aria-label={translate('关闭')}>
               <X />

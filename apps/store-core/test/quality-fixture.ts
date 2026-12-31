@@ -1,3 +1,4 @@
+import { later } from './later.ts'
 import { sql } from './harness.ts'
 
 // Test-only: restore the 011 shape before simulating an older migration failure.
@@ -5,7 +6,7 @@ import { sql } from './harness.ts'
 export function restoreQualityFixture() {
   sql(`
     BEGIN IMMEDIATE;
-    DROP TABLE m7_ops;
+    ${later} DROP TABLE m7_ops;
     DROP TABLE m7_config;
     DELETE FROM kysely_migration WHERE name='021_payments';
     DROP TABLE kitchen_events;

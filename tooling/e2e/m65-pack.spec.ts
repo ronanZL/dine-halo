@@ -6,7 +6,9 @@ import type { WorkBoard } from '../../packages/contracts/src/kitchen.ts'
 import type * as Core from '../../apps/store-core/src/server.ts'
 
 const compiled = '../../apps/store-core/dist/server.js'
-const { createServer }: typeof Core = await import(compiled)
+import { previousMerchant } from '../testing/legacy.ts'
+const core: typeof Core = await import(compiled)
+const createServer = previousMerchant(core.createServer)
 test.use({ hasTouch: true, trace: 'off', screenshot: 'off' })
 
 test('M6 E01 E02 E03 E07 · paid walk-in, independent portions, recall, cashier handoff', async ({

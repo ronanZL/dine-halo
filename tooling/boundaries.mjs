@@ -7,6 +7,7 @@ const allowed = {
   pricing: ['domain-primitives'],
   contracts: ['domain-primitives', 'pricing'],
   pos: ['contracts', 'pricing', 'domain-primitives'],
+  'cloud-core': ['contracts', 'pricing', 'domain-primitives'],
   'store-core': ['contracts', 'pricing', 'domain-primitives'],
 }
 const files = globSync(['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts'])
@@ -37,7 +38,7 @@ for (const raw of files) {
       )
     if (pure) return false
     if (name === 'contracts') return spec === 'typebox' || spec.startsWith('typebox/')
-    if (spec.startsWith('node:')) return name === 'store-core'
+    if (spec.startsWith('node:')) return name === 'store-core' || name === 'cloud-core'
     const pkg = spec
       .split('/')
       .slice(0, spec.startsWith('@') ? 2 : 1)

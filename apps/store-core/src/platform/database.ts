@@ -1,3 +1,9 @@
+import * as online from './migrations/027-online.ts'
+import * as policy from './migrations/026-shift-policy.ts'
+import * as shifts from './migrations/022-shifts.ts'
+import * as sources from './migrations/023-sources.ts'
+import * as cloud from './migrations/024-cloud.ts'
+import * as ops from './migrations/025-ops.ts'
 import * as payments from './migrations/021-payments.ts'
 import * as dispatch from './migrations/020-dispatch.ts'
 import * as kitchen from './migrations/019-kitchen.ts'
@@ -61,6 +67,12 @@ export async function initialize(path: string, identityOnly = false) {
             '019_kitchen': kitchen,
             '020_dispatch': dispatch,
             '021_payments': payments,
+            '022_shifts': shifts,
+            '023_sources': sources,
+            '024_cloud': cloud,
+            '025_ops': ops,
+            '026_shift_policy': policy,
+            '027_online': online,
           }
         },
       },

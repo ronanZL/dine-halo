@@ -1,11 +1,15 @@
-﻿import { DeviceSettings, homes, type DeviceEdit } from './DeviceSettings.tsx'
+import * as Dialog from '@radix-ui/react-dialog'
+import type { KitchenTarget } from '../kitchen/Board.tsx'
+import { SettingsAccess } from './SettingsAccess.ts'
+import { DeviceSettings, homes, type DeviceEdit } from './DeviceSettings.tsx'
 type Tab = 'team' | 'devices' | 'audit' | 'kitchen' | 'board' | 'jobs' | 'packing'
 import { useState, useEffect } from 'react'
 import { LockKeyhole, ShieldCheck, Users, Monitor, History } from 'lucide-react'
 import { PinPad } from './PinPad.tsx'
 import { AccountForm, roleName, type FormChoice, type Labels } from './AccountForm.tsx'
 import { useIdentity, type Snapshot, type Failure } from './useIdentity.ts'
-import { changePref, usePreferences } from '../preferences.ts'
+import { LanguageMenu } from '../LanguageMenu.tsx'
+import { usePreferences } from '../preferences.ts'
 import { t as translate } from '../translate.ts'
 import { App } from '../App.tsx'
 import { Station } from './Station.tsx'
@@ -43,6 +47,8 @@ function message({ error, retryAfterMs }: Failure, t: Labels) {
 }
 
 export function IdentityApp({ store = false }: { store?: boolean }) {
+  const [pane, selectPane] = useState<number | null>(null)
+  const [kitchen, openKitchen] = useState<KitchenTarget>()
   const [dashboard, show] = useState(false)
   const state = useIdentity(store, dashboard)
   const { view, error, remaining, lock, revision, pending, run } = state
@@ -54,6 +60,8 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
   const [tab, setTab] = useState<Tab>('team')
   useEffect(() => {
     if (!person) {
+      openKitchen(undefined)
+      selectPane(null)
       show(false)
       setTab('team')
     }
@@ -68,8 +76,8 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
       <Station
         events={state.events}
         key={revision + JSON.stringify(person.policy)}
-        manage={(local = false) => {
-          setTab(local ? 'devices' : 'team')
+        manage={(target) => {
+          setTab(target ?? 'team')
           show(true)
         }}
         session={person}
@@ -78,7 +86,68 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
         lock={() => lock()}
         logout={state.logout}
       >
-        <App disconnected={state.disconnected} />
+        <SettingsAccess.Provider
+          value={{
+            pane,
+            select: selectPane,
+            pending,
+            render: (target) => (
+              <div className="identity settings-staff">
+                {error && <p role="alert">{message(error, t)}</p>}
+                <Workspace
+                  embedded
+                  store={store}
+                  state={state}
+                  view={view!}
+                  t={t}
+                  language={language}
+                  tab={target}
+                  setTab={(next) => {
+                    setTab(next)
+                    show(true)
+                  }}
+                  key={target}
+                />
+              </div>
+            ),
+          }}
+        >
+          <App disconnected={state.disconnected} openKitchen={openKitchen} />
+          {kitchen && (
+            <Dialog.Root
+              open
+              onOpenChange={(open) => {
+                if (!open) openKitchen(undefined)
+              }}
+            >
+              <Dialog.Portal>
+                <Dialog.Content className="identity kitchen-focus" aria-describedby={undefined}>
+                  <header className="id-row">
+                    <Dialog.Title>
+                      {kitchen === 'printing' ? t('打印异常', 'Print issues') : t('厨房', 'Kitchen')}
+                    </Dialog.Title>
+                    <Dialog.Close className="primary id-end">
+                      {t('返回收银', 'Back to POS')}
+                    </Dialog.Close>
+                  </header>
+                  {kitchen === 'printing' ? (
+                    (person.role === 'owner' || person.role === 'manager') && (
+                      <PrintConsole token={state.bearer} t={t} initialExceptions />
+                    )
+                  ) : (
+                    <KitchenBoard
+                      token={state.bearer}
+                      t={t}
+                      session={person}
+                      english={english}
+                      initialFilter={kitchen}
+                    />
+                  )}
+                </Dialog.Content>
+              </Dialog.Portal>
+            </Dialog.Root>
+          )}
+        </SettingsAccess.Provider>
         {warning}
       </Station>
     )
@@ -113,13 +182,7 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
               </button>
             </>
           )}
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => changePref({ language: english ? 'zh' : 'en' })}
-          >
-            {english ? '中文' : 'English'}
-          </button>
+          <LanguageMenu />
         </div>
       </header>
       {view?.securityAlert && (person?.role === 'manager' || person?.role === 'owner') && (
@@ -164,6 +227,7 @@ export function IdentityApp({ store = false }: { store?: boolean }) {
 }
 
 function Workspace({
+  embedded = false,
   store,
   tab,
   setTab,
@@ -172,6 +236,7 @@ function Workspace({
   t,
   language,
 }: {
+  embedded?: boolean
   store: boolean
   tab: Tab
   setTab: (t: Tab) => void
@@ -353,22 +418,26 @@ function Workspace({
   )
     return (
       <section className="id-dashboard">
-        <div className="id-row">
-          <button className="secondary" onClick={() => setTab('team')}>
-            {t('返回账号', 'Back to account')}
-          </button>
-          {packingLink}
-          {tab !== 'board' && (
-            <button className="secondary" onClick={() => setTab('board')}>
-              {t('进入厨显', 'Kitchen display')}
-            </button>
-          )}
-          {manager && tab !== 'jobs' && (
-            <button className="secondary" onClick={() => setTab('jobs')}>
-              {t('打印任务', 'Print jobs')}
-            </button>
-          )}
-        </div>
+        {!embedded && (
+          <>
+            <div className="id-row">
+              <button className="secondary" onClick={() => setTab('team')}>
+                {t('返回账号', 'Back to account')}
+              </button>
+              {packingLink}
+              {tab !== 'board' && (
+                <button className="secondary" onClick={() => setTab('board')}>
+                  {t('进入厨显', 'Kitchen display')}
+                </button>
+              )}
+              {manager && tab !== 'jobs' && (
+                <button className="secondary" onClick={() => setTab('jobs')}>
+                  {t('打印任务', 'Print jobs')}
+                </button>
+              )}
+            </div>
+          </>
+        )}
         {tab === 'packing' ? (
           <Pack token={state.bearer} role={session.role} t={t} english={language === 'en'} />
         ) : tab === 'board' ? (
@@ -409,42 +478,59 @@ function Workspace({
   const nameOf = (id: string) => view.devices?.find((d) => d.id === id)?.name ?? id
   return (
     <section className="id-dashboard">
-      <div className="id-row">
-        <h1>{t('我的账号', 'My account')}</h1>
-        <span className="badge">{nameOf(session.deviceId)}</span>
-        {boardLink}
-        {packingLink}
-        {store && manager && (
-          <button className="secondary" onClick={() => setTab('jobs')}>
-            {t('打印任务', 'Print jobs')}
-          </button>
-        )}
-        <button type="button" className="secondary id-end" onClick={() => open({ kind: 'changePin' })}>
-          {t('修改 PIN', 'Change PIN')}
-        </button>
-        <button type="button" className="secondary" onClick={state.logout}>
-          {t('退出全部会话', 'Sign out everywhere')}
-        </button>
-      </div>
+      {(!embedded || tab === 'team') && (
+        <>
+          {' '}
+          <div className="id-row">
+            <h1>{t('我的账号', 'My account')}</h1>
+            <span className="badge">{nameOf(session.deviceId)}</span>
+            {boardLink}
+            {packingLink}
+            {!embedded && store && manager && (
+              <button className="secondary" onClick={() => setTab('jobs')}>
+                {t('打印任务', 'Print jobs')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary id-end"
+              onClick={() => open({ kind: 'changePin' })}
+            >
+              {t('修改 PIN', 'Change PIN')}
+            </button>
+            <button type="button" className="secondary" onClick={state.logout}>
+              {t('退出全部会话', 'Sign out everywhere')}
+            </button>
+          </div>
+        </>
+      )}
       {manager && (
         <>
           <div className="id-row id-tabs">
-            <button type="button" aria-pressed={tab === 'team'} onClick={() => setTab('team')}>
-              <Users size={18} />
-              {t('员工管理', 'Staff')}
-            </button>
-            <button type="button" aria-pressed={tab === 'devices'} onClick={() => setTab('devices')}>
-              <Monitor size={18} />
-              {t('设备管理', 'Devices')}
-            </button>
-            <button type="button" aria-pressed={tab === 'audit'} onClick={() => setTab('audit')}>
-              <History size={18} />
-              {t('操作记录', 'Activity')}
-            </button>
-            {store && (
-              <button type="button" aria-pressed={tab === 'kitchen'} onClick={() => setTab('kitchen')}>
-                {t('厨房配置', 'Kitchen setup')}
-              </button>
+            {!embedded && (
+              <>
+                <button type="button" aria-pressed={tab === 'team'} onClick={() => setTab('team')}>
+                  <Users size={18} />
+                  {t('员工管理', 'Staff')}
+                </button>
+                <button type="button" aria-pressed={tab === 'devices'} onClick={() => setTab('devices')}>
+                  <Monitor size={18} />
+                  {t('设备管理', 'Devices')}
+                </button>
+                <button type="button" aria-pressed={tab === 'audit'} onClick={() => setTab('audit')}>
+                  <History size={18} />
+                  {t('操作记录', 'Activity')}
+                </button>
+                {store && (
+                  <button
+                    type="button"
+                    aria-pressed={tab === 'kitchen'}
+                    onClick={() => setTab('kitchen')}
+                  >
+                    {t('厨房配置', 'Kitchen setup')}
+                  </button>
+                )}
+              </>
             )}
             {tab === 'team' && (
               <>

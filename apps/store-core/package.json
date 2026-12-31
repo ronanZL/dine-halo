@@ -12,10 +12,11 @@
     "@dinehalo/contracts": "workspace:*",
     "@dinehalo/domain-primitives": "workspace:*",
     "@dinehalo/pricing": "workspace:*",
-    "fastify": "5.12.10",
     "@fastify/websocket": "11.3.8",
     "better-sqlite3": "13.2.0",
-    "kysely": "0.29.10"
+    "fastify": "5.12.10",
+    "kysely": "0.29.10",
+    "typebox": "1.4.13"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",

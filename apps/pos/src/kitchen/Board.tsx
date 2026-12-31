@@ -162,10 +162,17 @@ function Portion({
   )
 }
 
-export function KitchenBoard({ token, t, session, english }: Props & Display) {
+export type KitchenTarget = 'all' | 'overdue' | 'warning' | 'notices' | 'printing'
+export function KitchenBoard({
+  token,
+  t,
+  session,
+  english,
+  initialFilter = 'all',
+}: Props & Display & { initialFilter?: Exclude<KitchenTarget, 'printing'> }) {
   const [acrossOrders, group] = useState(false)
   const [station, choose] = useState('')
-  const [filter, select] = useState('all')
+  const [filter, select] = useState<string>(initialFilter)
   const { data, banner, submit, disabled } = useLiveBoard<WorkBoard>(
     token,
     { action: 'board', acrossOrders },
@@ -185,6 +192,8 @@ export function KitchenBoard({ token, t, session, english }: Props & Display) {
         (item) =>
           (!station || station === item.station) &&
           (filter === 'all' ||
+            filter === item.alert ||
+            (filter === 'notices' && !!item.notice) ||
             (filter === 'attention'
               ? !!item.notice || item.alert !== 'none'
               : filter === 'active'
@@ -230,6 +239,9 @@ export function KitchenBoard({ token, t, session, english }: Props & Display) {
         >
           <option value="all">{t('全部进度', 'All progress')}</option>
           <option value="active">{t('制作未完成', 'Unfinished')}</option>
+          <option value="warning">{t('预警', 'Warning')}</option>
+          <option value="overdue">{t('超时', 'Overdue')}</option>
+          <option value="notices">{t('改退', 'Changes & voids')}</option>
           <option value="attention">{t('提醒和超时', 'Alerts & changes')}</option>
           <option value="completed">{t('已完成', 'Completed')}</option>
         </select>
@@ -403,10 +415,14 @@ function PrintTask({
     </details>
   )
 }
-export function PrintConsole({ token, t }: Props) {
+export function PrintConsole({
+  token,
+  t,
+  initialExceptions = false,
+}: Props & { initialExceptions?: boolean }) {
   const { data, banner, disabled, submit } = useLiveBoard<PrintBoard>(token, { action: 'jobs' }, t)
   const [target, choose] = useState('')
-  const [exceptions, filter] = useState(false)
+  const [exceptions, filter] = useState(initialExceptions)
   const printers = data?.printers ?? []
   const jobs =
     data?.jobs.filter(

@@ -79,6 +79,12 @@ it('initializes an empty store once and reports healthy after migration', async 
     { name: '019_kitchen' },
     { name: '020_dispatch' },
     { name: '021_payments' },
+    { name: '022_shifts' },
+    { name: '023_sources' },
+    { name: '024_cloud' },
+    { name: '025_ops' },
+    { name: '026_shift_policy' },
+    { name: '027_online' },
   ])
   db.close()
 })

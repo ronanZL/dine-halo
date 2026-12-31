@@ -15,18 +15,48 @@ import { connect } from './platform/client.ts'
 import { startPrinting } from './platform/printing.ts'
 import { sendTicket } from './modules/kitchen/index.ts'
 import { pairingSeconds } from './modules/sessions/index.ts'
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-// Pin one complete UI build for the life of this host. HTTP input never becomes a file path.
-function terminalFiles(root: string) {
-  const index = readFileSync(join(root, 'index.html'), 'utf8')
-  const assets = new Map<string, Buffer>()
-  for (const [, name] of index.matchAll(/(?:src|href)="\/assets\/([\w-]+\.(?:js|css))"/g)) {
-    if (name) assets.set(name, readFileSync(join(root, 'assets', name)))
+// Only build-generated names become file paths, never HTTP input.
+async function terminalFiles(root: string, reload: boolean) {
+  const readIndex = () => readFile(join(root, 'index.html'), 'utf8')
+  async function snapshot(index: string) {
+    const assets = new Map<string, Buffer>()
+    for (const [, name] of index.matchAll(/(?:src|href)="\/assets\/([\w-]+\.(?:js|css))"/g)) {
+      if (name) {
+        const bytes = await readFile(join(root, 'assets', name))
+        if (reload && !bytes.length) throw Error('Empty terminal asset')
+        assets.set(name, bytes)
+      }
+    }
+    if (![...assets.keys()].some((name) => name.endsWith('.js'))) throw Error('Missing terminal build')
+    return { index, assets }
   }
-  if (![...assets.keys()].some((name) => name.endsWith('.js'))) throw Error('Missing terminal build')
-  return { index, assets }
+  let current = await snapshot(await readIndex())
+  let previous: Map<string, Buffer> | undefined
+  let pending: Promise<void> | undefined
+  async function refresh() {
+    try {
+      const index = await readIndex()
+      if (index === current.index || !index.trimEnd().endsWith('</html>')) return
+      const next = await snapshot(index)
+      // Keep in-flight asset requests working across a build switch.
+      previous = current.assets
+      current = next
+    } catch {
+      // The build directory may be absent or incomplete. Retry on the next page request.
+    } finally {
+      pending = undefined
+    }
+  }
+  return {
+    async index() {
+      if (reload) await (pending ??= refresh())
+      return current.index
+    },
+    asset: (name: string) => current.assets.get(name) ?? previous?.get(name),
+  }
 }
 
 export async function createServer(config: {
@@ -42,7 +72,10 @@ export async function createServer(config: {
   if (config.store && config.identityOnly) throw Error('Conflicting store modes')
   if (config.simulation && (!config.store || config.tls))
     throw Error('Simulation requires a local store')
-  const web = config.store && config.webRoot ? terminalFiles(config.webRoot) : undefined
+  const web =
+    config.store && config.webRoot
+      ? await terminalFiles(config.webRoot, config.simulation === true)
+      : undefined
   const tls = config.tls
   if (tls && !config.store) throw Error('TLS requires store mode')
   const app = Fastify({
@@ -67,13 +100,18 @@ export async function createServer(config: {
     throw error
   }
   await app.register(websocket)
-  const stop = config.store
-    ? startPrinting(
-        () => db.call({ kind: 'claimPrint' }),
-        config.simulation ? async () => ({ outcome: 'submitted', detail: 'M7 simulation' }) : sendTicket,
-        (id, outcome, detail) => db.call({ kind: 'finishPrint', id, outcome, detail }),
-      )
-    : undefined
+  function printer() {
+    return config.store
+      ? startPrinting(
+          () => db.call({ kind: 'claimPrint' }),
+          config.simulation
+            ? async () => ({ outcome: 'submitted', detail: 'M7 simulation' })
+            : sendTicket,
+          (id, outcome, detail) => db.call({ kind: 'finishPrint', id, outcome, detail }),
+        )
+      : undefined
+  }
+  let stop = printer()
   app.addHook('onClose', async () => {
     await stopChannel?.()
     await stop?.()
@@ -120,11 +158,11 @@ export async function createServer(config: {
           "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         )
         .type('text/html; charset=utf-8')
-        .send(web.index)
+        .send(await web.index())
     })
     app.get<{ Params: { name: string } }>('/assets/:name', async (req, reply) => {
       const name = req.params.name
-      const content = web.assets.get(name)
+      const content = web.asset(name)
       if (!content) return reply.code(404).send()
       return reply
         .header('x-content-type-options', 'nosniff')
@@ -247,7 +285,7 @@ export async function createServer(config: {
             return reply
               .code(409)
               .send({ ok: false, error: { code: 'UPGRADE_REQUIRED', requestId: req.id } })
-          const { status, body } = await db.call({
+          const { status, body, restart } = await db.call({
             kind: 'store',
             route,
             ...credentials(req),
@@ -256,12 +294,16 @@ export async function createServer(config: {
             input: req.body,
             requestId: req.id,
           })
+          if (restart) {
+            await stop?.()
+            stop = printer()
+          }
           if (
             (route === 'command' ||
-              (route === 'kitchen' &&
+              (['kitchen', 'm8', 'm9', 'm10', 'm12'].includes(route) &&
                 req.body &&
                 typeof req.body === 'object' &&
-                'commandId' in req.body)) &&
+                ('commandId' in req.body || 'id' in req.body))) &&
             status === 200
           )
             await refresh(true)
@@ -270,6 +312,10 @@ export async function createServer(config: {
       })
     }
     endpoint('/api/state', 'state', 'GET')
+    endpoint('/api/m8', 'm8', 'POST')
+    endpoint('/api/m9', 'm9', 'POST')
+    endpoint('/api/m10', 'm10', 'POST')
+    endpoint('/api/m12', 'm12', 'POST')
     endpoint('/api/kitchen', 'kitchen', 'POST')
     endpoint('/api/settings/history', 'archive', 'GET')
     endpoint('/api/commands', 'command', 'POST')
