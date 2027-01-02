@@ -208,6 +208,136 @@
 .cloud-connection .cloud-review {
   border-top: 1px solid #d1e3df;
   padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.menu-release,
+.menu-impact,
+.menu-removal,
+.menu-decision {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.menu-release {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.menu-release b,
+.menu-impact span,
+.menu-comparison thead {
+  color: #496761;
+}
+.menu-comparison {
+  overflow: hidden;
+  border: 1px solid #d1e3df;
+  border-radius: 10px;
+  background: white;
+}
+.menu-impact {
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  font-size: 17px;
+}
+.menu-impact strong {
+  color: #084c43;
+  font-size: 19px;
+}
+.menu-removal {
+  padding: 10px 16px;
+  color: #913b0d;
+  background: #fff2dd;
+  font-weight: 600;
+}
+.menu-removal svg {
+  flex-shrink: 0;
+}
+.menu-comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.menu-comparison :is(th, td) {
+  padding: 9px 14px;
+  text-align: left;
+  border-bottom: 1px solid #e2ecea;
+  font-weight: 500;
+}
+.menu-comparison thead th {
+  font-size: 14px;
+  font-weight: 650;
+  background: #f2f7f6;
+}
+.menu-comparison tr > :nth-last-child(-n + 2) {
+  text-align: right;
+  width: 17%;
+}
+.menu-comparison td {
+  white-space: nowrap;
+}
+.menu-comparison td:first-child {
+  width: 1%;
+}
+.menu-comparison td:first-child span {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 3px 9px;
+  background: #edf1f4;
+  color: #425765;
+  font-size: 14px;
+  font-weight: 650;
+}
+.menu-comparison [data-change='removed'] td:first-child span {
+  background: #ffebe5;
+  color: #a33220;
+}
+.menu-comparison [data-change='removed'] td:last-child {
+  color: #a33220;
+}
+.menu-comparison [data-change='added'] td:first-child span {
+  background: #dbf5e9;
+  color: #07634b;
+}
+.menu-comparison [data-change='repriced'] td:first-child span,
+.menu-comparison [data-change='renamed'] td:first-child span {
+  background: #e4effe;
+  color: #254f99;
+}
+.menu-comparison [data-change='repriced'] td:last-child {
+  font-weight: 750;
+  color: #254f99;
+}
+.menu-code {
+  display: inline-block;
+  min-width: 3.8em;
+  margin-right: 6px;
+  color: #496761;
+  font-weight: 650;
+}
+.menu-comparison small {
+  display: block;
+}
+.menu-comparison > small {
+  padding: 10px 14px;
+}
+.menu-decision {
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 4px;
+}
+.menu-decision span {
+  flex: 1 1 240px;
+}
+.menu-binding {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 6px 10px;
+  margin: 10px 0;
+  border-radius: 8px;
+  color: #115550;
+  background: #e2f3ee;
 }
 .cloud-connection summary {
   cursor: pointer;

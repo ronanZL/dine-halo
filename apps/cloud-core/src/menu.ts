@@ -31,7 +31,7 @@ export function draft(source: string, format: string) {
         throw new StudioError('IMPORT_FORMAT', { line: i + 1 })
       const product = menu.products.find((p) => p.code === code) ?? {
         ...menu.products.find((p) => p.template === 'single')!,
-        id: 'import-' + i,
+        id: code,
         pool: code,
       }
       return {

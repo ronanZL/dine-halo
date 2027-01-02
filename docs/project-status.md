@@ -1,5 +1,21 @@
 # DineHalo 项目状态
 
+2027-01-02 · **M10 本机人工核验已记录。** 用户确认 M10 本机人工核验基本完成。覆盖范围以实际体验为准，未收到逐条签收记录。真实渠道、现场设备与 L4 仍待验。M11–M13 及首店切换仍待核验。M11 人工核验先看[主要项目清单](development/m11-manual.md)。门店发布暂缓。
+
+2027-01-01 · **M7、M8、M9 本机人工核验已记录。** 用户确认 M9 已做简单人工核验并通过，M7 与 M8 暂时判定核验通过。覆盖范围以实际体验为准，未收到逐条签收记录。M7 真实渠道 H01、M8 实物钱箱、M9 公网与现场 L4 仍待验。M10–M13 及首店切换仍待核验。门店发布暂缓。
+
+2027-01-01 · [M9.6 增量更新](development/m9-cloud.md#m96-增量更新)已实现。经理可以按菜品编辑、批量导入变更、下架和恢复。整份替换与回退在工作室再次确认。门店保留手动应用，未启用过云端版本的已绑定门店提供初始基准。已应用旧版的门店从当前云端版继续，已移除的菜品不会自动恢复。基于 b672963，沿用本树既有预览和布局修复，新增未提交的 Cloud Core、Store Core、POS、契约、专项测试与说明。无数据库结构迁移。
+
+按用户要求仅做 L1 专项验证，未执行常规集成与全量门禁。Windows x64、Node 26.15.1、pnpm 10.34.10。契约与三端构建、类型检查、局部 ESLint、格式检查和模块边界通过。临时 PostgreSQL 和 SQLite 下 `pnpm exec vitest run apps/cloud-core/test apps/store-core/test/m91-connection.test.ts apps/store-core/test/m94-sync.test.ts apps/store-core/test/m3.test.ts` 20 项通过。Edge 下 `node tooling/m95-publish.mjs` 与 `node tooling/m9-browser.mjs` 通过，覆盖增量调价预览、冲突、整份替换、回退及门店应用至网页接单。未跑 L2、L3、实体厨房和现场 L4。距上次 L3 已实施 1 个普通子阶段，本次验证按用户要求简化。
+
+2026-12-31 · 收银终端修复「营业设置」中开业入口覆盖审批模式的问题。[菜单预览](development/m9-cloud.md#绑定前预览菜单)改为前后数量、移除提醒和逐菜对照表。基于 b672963 与本树前一轮未提交的预览改动，本轮仅调整 POS、浏览器测试及说明。未变更门店数据或菜单应用规则。
+
+本轮按局部界面修复执行 L1。Windows x64、Node 26.15.1、pnpm 10.34.10。旧版 1366 档重现重叠，修复后 `pnpm --filter @dinehalo/pos build`、类型检查、局部 ESLint 和 Prettier 通过。`pnpm exec playwright test m81-cash.spec.ts m91-cloud.spec.ts --output=.local/test/settings-menu-final --workers=3` 四档 Edge 共 8 项通过。检查三种语言的营业设置间距和控件可操作性、中英文预览、7 道减至 2 道以及改名、调价和新增，抽查四档截图。未跑全量、现场或实体触屏验证。距上次 L3 连续普通子阶段数 0。
+
+2026-12-31 · [M9 绑定前菜单预览](development/m9-cloud.md#绑定前预览菜单)已接入。经理和店主可先核对发布原因及菜品编号、基础价差异，再决定是否绑定并同步。确认应用仍要求门店已绑定。基于 b672963，本树改动含收银终端、Store Core、Cloud Core、专项测试和文档，无数据库迁移。
+
+按用户要求做 L1 专项验证，限只读预览和绑定引导。Windows x64、Node 26.15.1、pnpm 10.34.10，三端构建、类型、局部 ESLint、Prettier 和模块边界通过。独立 PostgreSQL 和临时 SQLite 下运行 `pnpm exec vitest run apps/cloud-core/test/cloud.test.ts apps/store-core/test/m91-connection.test.ts apps/store-core/test/m94-sync.test.ts` 通过 8 项，`node tooling/m9-browser.mjs` 发布至接单通过。`pnpm exec playwright test m91-cloud.spec.ts --output=.local/test/preview-edge` 在旧版复现未绑定按钮禁用，修复后四档 Edge 通过，抽查 1024 预览。未跑 L2、L3 或现场 L4。距上次 L3 连续普通子阶段数 0，本次为局部修复。
+
 2026-12-31 · [M9.5 经理发布流程](development/m9-cloud.md#m95-经理发布验收)已集成。基准版本自动读取，发布前提示缺项，成功后定位绿色回执。区分版本冲突、发布结果未确认与发布后刷新失败。门店仍需手动应用菜单。仅需重启 Cloud Core 并刷新经理页，刷新前请另存草稿。
 
 连续普通子阶段已超过全量回归间隔，本次执行 L3。更新两条旧 M5 测试的弹窗、锁屏及跨终端退出操作路径后，从头运行 pnpm check 通过（518.5 秒，16 项 Node、527 项 Vitest、三端构建、四档 Edge 396 项、恢复及晚餐场景），连续普通子阶段数归零。独立 PostgreSQL 下 M9.5 发布、M9.3 登录及 M9 发布至接单联调通过。响应丢失和刷新失败采用故障注入。未在实际门店发布，未验证现场跨机、物理断网或 L4 安装包。
@@ -36,7 +52,7 @@ Windows 本机独立 PostgreSQL、临时 SQLite、随机回环端口，三端构
 
 2026-12-31 · **M8–M13 本机候选版已集成，首店暂缓切换**。[12 项决策](specs/m8-m13-decisions.md) · [总体需求](specs/m8-m13.md) · [48 项验收预期](specs/m8-m13-acceptance.md) · [三批实施计划](development/m8-m13-plan.md)。最终本机 L3 503.4 秒，16 项 Node、512 项 Vitest、388 项 Edge 及进程恢复、晚市通过，连续普通子阶段数 0。025_ops 新增钱箱交接、云端菜单和同步、多来源收单、网页、运维及演练。按 [试用手册](development/m8-m13-manual.md) 操作。实测范围及剩余工作见 [M13 核对表](development/m13-verification.md)。
 
-2026-12-30 · **M7.1–M7.5 已统一完成本地开发和 L3 回归**。021_payments 接入逐账部分收款、混付、待查恢复、小费、撤销退款及跨批日结。独立模拟库走营业身份和配对，普通营业库禁用模拟卡款。修复纯现金报表重复展示，复测四档 8 项通过。最终 pnpm check 482.2 秒，16 项 Node、496 项 Vitest、380 项 Edge 和恢复、晚市演练通过。连续普通子阶段数 0。用户试用、真实渠道和现场 L4 待验。跨多个新分账方案的撤销不能自动恢复。[本地试用](development/m7-manual.md) · [证据与未测范围](specs/m7-acceptance.md#本地验证映射) · [批次记录](development/m7-plan.md#m71m75-批次记录)。
+2026-12-30 · **M7.1–M7.5 已统一完成本地开发和 L3 回归**。021_payments 接入逐账部分收款、混付、待查恢复、小费、撤销退款及跨批日结。独立模拟库走营业身份和配对，普通营业库禁用模拟卡款。修复纯现金报表重复展示，复测四档 8 项通过。最终 pnpm check 482.2 秒，16 项 Node、496 项 Vitest、380 项 Edge 和恢复、晚市演练通过。连续普通子阶段数 0。2027-01-01 用户暂时判定本机核验通过。真实渠道和现场 L4 待验。跨多个新分账方案的撤销不能自动恢复。[本地试用](development/m7-manual.md) · [证据与未测范围](specs/m7-acceptance.md#本地验证映射) · [批次记录](development/m7-plan.md#m71m75-批次记录)。
 
 2026-12-30 · **M7 研发启动**。已逐项确认 [Q1–Q9](specs/m7.md)，建立 [41 项本地场景及 1 项真实接入验收](specs/m7-acceptance.md)。[M7.0](development/m7-plan.md) 仅覆盖付款分配、渠道结果判断和原款调整纯规则。L3 全量通过，含 18 项新增规则测试，连续普通子阶段数 0。该节点收银终端仍沿用 M6 收现流程。独立测试库、模拟控制台、混付及调整尚未接线。真实渠道与设备未接入。
 

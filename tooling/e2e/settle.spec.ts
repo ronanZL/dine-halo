@@ -48,9 +48,12 @@ test('M4.6 C01 C16 C18 C19 · select two checks, review large change and find on
   await expect(modal(page)).toHaveCount(0)
   await expect(button(page, /A03/)).toContainText('待清台')
   await click('订单')
-  await page.getByLabel('按流水查找').fill(serial)
-  for (const name of ['订单历史', '账单历史', '收款记录']) {
+  await page.getByLabel('查找订单').fill(serial)
+  await expect(page.getByText(serial, { exact: false }).first()).toBeVisible()
+  await expect(page.getByText(/92\.55/).first()).toBeVisible()
+  for (const name of ['账单历史', '收款记录']) {
     await click(name)
+    await page.getByLabel('按流水查找').fill(serial)
     await expect(page.getByText(serial, { exact: false }).first()).toBeVisible()
     await expect(page.getByText(/92\.55/).first()).toBeVisible()
   }

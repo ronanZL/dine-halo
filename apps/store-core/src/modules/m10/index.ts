@@ -379,14 +379,14 @@ async function handle(tx: Tx, c: Input, ctx: Ctx, at: string) {
     ).rows[0]
     if (prior) {
       requireRule(prior.total === total && prior.proof === proof, 'COMMAND_MISMATCH')
-      return { key: prior.key }
+      return { key: prior.key, duplicate: true }
     }
     await available(tx, 'platform')
     const key = randomUUID()
     await sql`insert into m10_inbox(key,platform,ref,total,proof,status) values(${key},${platform},${ref},${total},${proof},'received')`.execute(
       tx,
     )
-    return { key }
+    return { key, duplicate: false }
   }
   if (['accept', 'refund', 'reject'].includes(action)) {
     const key = text(c.key)

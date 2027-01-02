@@ -37,14 +37,35 @@ test('M10-03 M10-04 platform acceptance and isolated payment record', async ({ p
     ] as const)
       await page.getByLabel(name, { exact: true }).fill(value)
     await button('登记来单').click()
+    await expect(page.locator('.m10 [role=status]')).toContainText('已登记来单')
+    await expect(page.getByLabel('外部单号', { exact: true })).toHaveValue('')
     await expect(button('映射餐品')).toBeVisible()
+    for (const [name, value] of [
+      ['平台代码', 'SAMPLE'],
+      ['外部单号', 'TEST13'],
+      ['外部实付 $', '18'],
+      ['付款凭据编号', 'TEST-1'],
+    ] as const)
+      await page.getByLabel(name, { exact: true }).fill(value)
     await button('登记来单').click()
+    await expect(page.locator('.m10 [role=status]')).toContainText('该平台单已登记')
+    await expect(button('映射餐品')).toHaveCount(1)
+    await page.getByLabel('外部实付 $', { exact: true }).fill('19')
+    await page.getByLabel('平台代码', { exact: true }).fill('SAMPLE')
+    await page.getByLabel('外部单号', { exact: true }).fill('TEST13')
+    await page.getByLabel('付款凭据编号', { exact: true }).fill('TEST-1')
+    await button('登记来单').click()
+    await expect(page.locator('.m10 [role=status]')).toContainText('金额或凭据不同')
     await expect(button('映射餐品')).toHaveCount(1)
     await button('映射餐品').click()
     await page.locator('.m10 article form select').first().selectOption('C12')
     await button('加入一份').click()
+    await page.locator('.ops-panel').evaluate((panel) => {
+      panel.scrollTop = panel.scrollHeight
+    })
     await button('接单并送厨').click()
     await expect(page.locator('.m10 [role=status]')).toContainText('请核对商品')
+    await expect(page.locator('.m10 [role=status]')).toBeInViewport()
     await page.getByLabel(/如有差额/).fill('顾客已核对')
     await button('接单并送厨').click()
     await expect(page.locator('.m10 article').filter({ hasText: '外部已付 $18.00' })).toHaveCount(1)

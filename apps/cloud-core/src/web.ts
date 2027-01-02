@@ -42,6 +42,16 @@ section,aside,article{border-radius:12px;background:#fff;padding:20px;margin:14p
 #receipt small{display:block;margin-top:6px}
 #studio~section summary{cursor:pointer;padding:8px 0}
 #studio~.grid pre:empty{display:none}
+#basis,#impact{background:#edf5ee;border-radius:8px;padding:12px;margin:10px 0}
+#impact:empty,[hidden]{display:none!important}
+#impact article{margin:8px 0 0;padding:10px;background:white}
+#impact .loss,#warning{color:#913a24;background:#fff2e5;padding:10px;border-radius:8px}
+#impact small{display:block}
+#editor select,#mode{width:100%}
+#editor .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#editor button,#preview{margin-top:12px}
+#studio~.grid summary{cursor:pointer;font-weight:600}
+#draft{max-height:230px}
 @media(max-width:850px){#studio~.grid{display:block}}
 </style>`
 const common = `
@@ -108,19 +118,35 @@ const admin = `<div id="studio" class="row"><h1>菜单工作室</h1><button id="
 <div class="row" style="flex-wrap:wrap"><div id="versions" aria-live="polite">正在读取版本…</div>
 <button id="report">读取发布记录与同步进度</button></div>
 <p id="latest"></p><details><summary>发布历史与同步详情 · Release history &amp; sync</summary><pre id="summary"></pre></details></section>
-<div class="grid"><div><section><h2>1 导入与核对</h2>
-<p>每行按编号、中文、英文、价格（美分）、档口、可选炒饭加价填写。CSV 用英文逗号，文本和模拟 AI 用 | 分隔。JSON 使用完整菜单。</p>
+<div class="grid"><div><section><h2>1 更新菜单</h2>
+<label>发布方式<select id="mode"><option value="merge">增量更新 · 保留未改动的菜品</option><option value="replace">整份替换 · 移除未列出的菜品</option></select></label>
+<div id="basis"></div>
+<div id="editor">
+<label>选择菜品<select id="item"></select></label>
+<div class="pair"><label>菜品编号<input id="code" maxlength="64"></label><label>基础价（美元）<input id="price" type="number" min="0.01" step="0.01"></label></div>
+<label>中文名<input id="zh" maxlength="160"></label><label>英文名<input id="en" maxlength="160"></label>
+<div class="pair"><label>档口<input id="station" maxlength="160"></label>
+<label>菜单状态<select id="availability"><option value="on">上架</option><option value="off">下架</option></select></label></div>
+<button id="stage">加入草稿并核对</button><button id="discard" class="alt">清空草稿</button>
+<small id="editing"></small>
+<details id="fields" hidden><summary>查看菜品完整字段与选项</summary><pre id="definition"></pre></details>
+</div></section>
+<section><h2>批量导入</h2>
+<p>编号、中文、英文、价格（美分）、档口、炒饭加价、下架或恢复。CSV 用英文逗号，文本和模拟 AI 用 | 分隔。增量时空列保留原值，例如 T01,,,320 仅改价至 $3.20。JSON 可填写 products 数组。</p>
 <select id="format"><option>csv</option><option>text</option><option>json</option><option value="mock">模拟 AI · 逐行复核</option></select>
 <textarea rows="4" id="source">C12,左宗鸡午餐套餐,General Tso Lunch,1295,热档,150
 A01,素春卷,Vegetable Spring Rolls,495,热档</textarea>
 <button id="import">生成可编辑草稿</button><pre id="issues"></pre></section>
-<section><h2>2 修订菜单 JSON</h2><textarea id="draft" rows="20"></textarea></section></div>
-<aside><h2>3 虚构样单试算</h2><textarea id="samples" rows="7">[{"code":"C12","choices":["egg","white"],"expected":["egg","white"],"total":1295},{"code":"C12","choices":["hot","fried"],"expected":["hot","fried"],"total":1445}]</textarea>
-<button id="preview">核对每份和选项</button><pre id="result"></pre>
+<section><h2>2 核对草稿</h2><p>可直接编辑 JSON。套餐选项等数组按整组更新。</p><textarea id="draft" rows="8" aria-label="菜单草稿"></textarea></section></div>
+<aside><h2>3 变更预览与试算</h2>
+<div id="impact" aria-live="polite"></div>
+<label>虚构样单（无需试算时填 []）<textarea id="samples" rows="4">[{"code":"C12","choices":["egg","white"],"expected":["egg","white"],"total":1295},{"code":"C12","choices":["hot","fried"],"expected":["hot","fried"],"total":1445}]</textarea></label>
+<button id="preview">预览变更并核对样单</button><pre id="result"></pre>
 <div id="release"><h2>4 审核与发布</h2>
 <label>基准版本 · 自动读取<input id="base" readonly placeholder="正在读取…"></label>
 <label>回退来源版本（留空发布当前草稿）<input id="rollback" type="number" min="1"></label>
 <label>发布理由（必填）<input id="reason" required maxlength="160" placeholder="例如：调整午餐套餐价格"></label>
+<label id="warning" hidden><input type="checkbox" id="confirmReplace"> 我确认整份替换，未列出的菜品将被移除</label>
 <label><input id="approve" type="checkbox" required> 我已核实菜单、路由和样单</label>
 <small id="requirements" aria-live="polite"></small>
 <button id="refresh" class="alt" hidden>读取发布记录与同步进度 · Refresh</button>

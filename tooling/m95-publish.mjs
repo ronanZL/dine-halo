@@ -49,6 +49,8 @@ try {
       await at('samples').fill(samples)
       await click('preview')
       await expect(at('result')).toContainText('1445')
+      await expect(at('impact')).toContainText('0 → 2')
+      const draft = await at('draft').inputValue()
       await approve('  ')
       await expect(at('publish')).toBeDisabled()
       await expect(at('requirements')).toContainText('发布理由')
@@ -64,7 +66,14 @@ try {
       await expect(at('publish')).toBeDisabled()
       await page.screenshot({ path: '.local/test/m95-receipt.png' })
       expect(await versions()).toBe(1)
-      const draft = await at('draft').inputValue()
+      await at('item').selectOption('A01')
+      await at('price').fill('5.25')
+      await click('stage')
+      await expect(at('impact')).toContainText('$4.95 → $5.25')
+      await expect(at('impact')).toContainText('2 → 2')
+      const edit = await at('draft').inputValue()
+      expect(JSON.parse(edit).products).toEqual([{ code: 'A01', id: 'pine-A01', base: 525 }])
+      await page.screenshot({ path: '.local/test/m96-update.png', fullPage: true })
       const concurrent = await app.inject({
         method: 'POST',
         url: '/api/' + slug + '/publish',
@@ -76,14 +85,17 @@ try {
       await click('publish')
       await expect(at('notice')).toContainText('V2')
       await expect(at('approve')).not.toBeChecked()
-      await expect(at('draft')).toHaveValue(draft)
+      await expect(at('draft')).toHaveValue(edit)
       await expect(at('reason')).toHaveValue('Second draft')
       await expect(at('publish')).toBeDisabled()
       await page.screenshot({ path: '.local/test/m95-conflict.png' })
       await click('refresh')
       await expect(at('base')).toHaveValue('2')
       await at('rollback').fill('1')
+      await click('preview')
       await at('approve').check()
+      await expect(at('publish')).toBeDisabled()
+      await at('confirmReplace').check()
       await page.route('**/report', (route) => route.abort(), { times: 1 })
       await click('publish')
       await expect(at('receipt')).toContainText('V3')
@@ -97,7 +109,14 @@ try {
           () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
         ),
       ).toBe(true)
+      await at('mode').selectOption('replace')
+      await at('source').fill('A01,春卷,Roll,495,热档')
+      await click('import')
+      await expect(at('impact')).toContainText('2 → 1')
+      await expect(at('impact')).toContainText('移除')
       await approve('Lost response')
+      await expect(at('publish')).toBeDisabled()
+      await at('confirmReplace').check()
       await page.route(
         '**/publish',
         async (route) => {

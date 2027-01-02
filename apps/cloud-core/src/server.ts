@@ -4,9 +4,12 @@ import Fastify from 'fastify'
 import { compile, type Menu, type Override, type Settings } from '@dinehalo/pricing'
 import { calculate, check, draft, trial, validate, StudioError, type Line } from './menu.ts'
 import { page } from './web.ts'
+import { changeset, compose, differences } from './increment.ts'
+import { validMenuShape } from '@dinehalo/contracts'
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 type Beat = {
+  baseline?: { menu: Menu; key: string }
   version: number
   digest?: string | null
   paused: boolean
@@ -16,6 +19,10 @@ type Beat = {
   delivery: { zips: string[]; minimum: number; fee: number }
 }
 type Request = Beat & {
+  mode?: 'merge' | 'replace'
+  basis?: string | null
+  replaceConfirmed?: boolean
+  previous?: number
   generation: number
   eventsOnly?: boolean
   events: { seq: number; id: string; net: number }[]
@@ -241,6 +248,23 @@ async function perform(db: PoolClient, t: Merchant, action: string, r: Request, 
   const read = async (v: number) =>
     (await q('SELECT menu FROM menu_releases WHERE slug=$1 AND version=$2', v)).rows[0]?.menu as
       Menu | undefined
+  const releaseInfo = async (v: number) => {
+    const row = (await q('SELECT review FROM menu_releases WHERE slug=$1 AND version=$2', v)).rows[0]
+    return row?.review as { mode?: string; basis?: string | null } | undefined
+  }
+  // Once the first release has incorporated the local menu, stack subsequent
+  // changes on the latest immutable release, even while POS confirmation is pending.
+  const workspace = async (v: number) => {
+    const local = !t.active ? t.beat?.baseline : undefined
+    const last = v ? await read(v) : undefined
+    const initial = !!local && (!v || (await releaseInfo(v))?.basis !== local.key)
+    return {
+      basis: local?.key ?? null,
+      menu: initial ? local.menu : last,
+      initial,
+      ...(initial && last ? { pending: last } : {}),
+    }
+  }
   if (action === 'rotate') {
     check(token(r.secret) && hash(r.secret) !== t.manager)
     await q(
@@ -250,6 +274,7 @@ async function perform(db: PoolClient, t: Merchant, action: string, r: Request, 
     return { generation: t.generation + 1 }
   }
   if (action === 'report') {
+    const version = await latest()
     const row = (
       await q(
         "SELECT COALESCE(sum((body->>'net')::bigint),0) net,count(*) n FROM copies WHERE slug=$1 AND seq<=$2",
@@ -262,26 +287,48 @@ async function perform(db: PoolClient, t: Merchant, action: string, r: Request, 
       through: t.through,
       active: t.active,
       generation: t.generation,
-      version: await latest(),
+      version,
+      workspace: await workspace(version),
       history: (await q('SELECT version,reason FROM menu_releases WHERE slug=$1 ORDER BY version DESC'))
         .rows,
     }
   }
-  if (action === 'import') return draft(r.source, r.format)
+  if (action === 'import') {
+    if (r.mode === undefined) return draft(r.source, r.format)
+    const menu = changeset(r.source, r.format)
+    check(Array.isArray(menu?.products), 'INVALID_MENU')
+    return {
+      menu,
+      source: r.format,
+      issues: [],
+      review: menu.products.map((p, i) => ({
+        line: i + 1,
+        code: p.code,
+        confidence: r.format === 'mock' ? 'low' : 'manual',
+      })),
+    }
+  }
   if (action === 'publish' || action === 'preview') {
     const v = await latest()
+    if ((action === 'publish' || r.base !== undefined) && r.base !== v)
+      throw new StudioError('STALE', { latest: v })
     if (action === 'publish') {
-      if (r.base !== v) throw new StudioError('STALE', { latest: v })
       check(label(r.reason, 160), 'REASON_REQUIRED')
       check(r.approved === true, 'APPROVAL_REQUIRED')
     }
     if (r.rollback) check(integer(r.rollback) && r.rollback <= v, 'ROLLBACK_NOT_FOUND')
-    const menu = r.rollback ? await read(r.rollback) : r.menu
+    const w = await workspace(v)
+    if ((r.basis ?? null) !== w.basis) throw new StudioError('STALE_BASIS', { latest: v })
+    const mode = r.mode ?? 'merge'
+    if (!r.rollback && mode === 'replace' && action === 'publish')
+      check(r.replaceConfirmed === true, 'REPLACE_REQUIRED')
+    const menu = r.rollback ? await read(r.rollback) : compose(w.menu, r.menu, mode)
     check(menu, r.rollback ? 'ROLLBACK_NOT_FOUND' : 'INVALID_MENU')
     const issues = validate(menu)
     if (issues.length) throw new StudioError('INVALID_MENU', { issues: issues.slice(0, 6) })
     const review = trial(menu, r.samples)
-    if (action === 'preview') return { issues, results: review }
+    if (action === 'preview')
+      return { issues, results: review, menu, changes: differences(w.menu, menu) }
     const mismatch = review.find((x) => x.content === 'different' || x.amountCheck === 'different')
     if (mismatch) throw new StudioError('SAMPLE_MISMATCH', { line: mismatch.line, code: mismatch.code })
     await q(
@@ -289,11 +336,11 @@ async function perform(db: PoolClient, t: Merchant, action: string, r: Request, 
       v + 1,
       menu,
       r.reason,
-      JSON.stringify(review),
+      JSON.stringify({ samples: review, mode: r.rollback ? 'rollback' : mode, basis: w.basis }),
     )
     return { version: v + 1 }
   }
-  if (action === 'hostStatus' || action === 'hostMenu') {
+  if (action === 'hostStatus' || action === 'hostPreview' || action === 'hostMenu') {
     const version = await latest()
     if (action === 'hostStatus') {
       const release = (await q('SELECT reason FROM menu_releases WHERE slug=$1 AND version=$2', version))
@@ -303,7 +350,33 @@ async function perform(db: PoolClient, t: Merchant, action: string, r: Request, 
     check(version > 0 && r.version === version, 'STALE_MENU')
     const menu = await read(version)
     check(menu, 'DAMAGED')
-    return { version, menu, digest: hash(JSON.stringify(menu)) }
+    const meta = await releaseInfo(version)
+    const previous =
+      r.previous && integer(r.previous) && r.previous < version ? await read(r.previous) : undefined
+    if (action === 'hostPreview')
+      return {
+        version,
+        ...(r.previous !== undefined
+          ? {
+              mode: !previous && !meta?.basis ? 'replace' : (meta?.mode ?? 'replace'),
+              changes: differences(previous ?? t.beat?.baseline?.menu, menu).map((c) => ({
+                ...c,
+                station: menu.products.find((p) => p.code === c.code)?.station,
+              })),
+            }
+          : {}),
+        products: menu.products
+          .filter((p) => !p.archived)
+          .map(({ code, zh, en, base }) => ({ code, zh, en, base })),
+      }
+    return {
+      version,
+      menu,
+      digest: hash(JSON.stringify(menu)),
+      ...(meta?.mode === 'merge'
+        ? { expected: previous ? hash(JSON.stringify(previous)) : meta.basis }
+        : {}),
+    }
   }
   if (action === 'sync') {
     check(Array.isArray(r.events) && r.events.length <= 500)
@@ -368,7 +441,13 @@ async function perform(db: PoolClient, t: Merchant, action: string, r: Request, 
       check(r.digest === digest, 'DAMAGED')
       // Receiving a new menu or the first standalone inventory requires a fresh heartbeat.
       const paused = !t.beat?.digest || version !== t.active || t.beat.paused
-      const beat = { ...snapshot, digest, paused }
+      const baseline = !version ? r.baseline : undefined
+      if (baseline)
+        check(
+          validMenuShape(baseline.menu) && baseline.key === hash(JSON.stringify(baseline.menu)),
+          'INVALID_MENU',
+        )
+      const beat = { ...snapshot, digest, paused, ...(baseline ? { baseline } : {}) }
       await q('UPDATE tenants SET active=$2,beat=$3 WHERE slug=$1', version, beat)
       return { active: version, open: accepting(beat, t.heartbeat, now) }
     }

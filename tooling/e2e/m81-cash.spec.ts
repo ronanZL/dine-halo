@@ -82,6 +82,20 @@ test('M8.1 drawer double tap, deliberate repeat, interrupted receipt and report 
     }
     await button('营业设置').click()
     await expect(button('开业设置')).toBeVisible()
+    for (const lang of ['zh', 'en', 'tw']) {
+      await language.selectOption(lang)
+      const schedule = page.locator('.settings-body .m8-options button')
+      const approval = page.locator('.settings-body > label').first()
+      await expect(schedule).toBeVisible()
+      await expect(approval.locator('select')).toBeVisible()
+      if (lang === 'zh') await page.screenshot({ path: info.outputPath('business-settings.png') })
+      const openingBox = (await schedule.boundingBox())!
+      const approvalBox = (await approval.boundingBox())!
+      expect(approvalBox.y - openingBox.y - openingBox.height).toBeGreaterThanOrEqual(8)
+      await schedule.click({ trial: true })
+      await approval.locator('select').click({ trial: true })
+    }
+    await language.selectOption('zh')
     await button('返回收银').click()
     await button('员工与设备').click()
     await expect(button('员工管理')).toHaveAttribute('aria-pressed', 'true')

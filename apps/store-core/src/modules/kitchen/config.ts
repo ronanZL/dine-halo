@@ -23,14 +23,19 @@ function initial(): KitchenConfig {
     stations: [{ id: '热档', mode: 'display', printers: [], warningMinutes: 10, overdueMinutes: 15 }],
     printers: [],
     autoReceipt: true,
+    requirePackCheck: true,
     rules: defaults.map((p) => ({ id: p.id, productId: p.id, station: '热档' })),
   }
+}
+
+function normalize(config: KitchenConfig): KitchenConfig {
+  return { ...config, requirePackCheck: config.requirePackCheck !== false }
 }
 
 export async function readConfig(tx: Tx): Promise<{ version: number; config: KitchenConfig }> {
   const row = await tx.selectFrom('kitchen_config').selectAll().where('id', '=', 1).executeTakeFirst()
   return row
-    ? { version: row.version, config: JSON.parse(row.body) as KitchenConfig }
+    ? { version: row.version, config: normalize(JSON.parse(row.body) as KitchenConfig) }
     : { version: 0, config: initial() }
 }
 

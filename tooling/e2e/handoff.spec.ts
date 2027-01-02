@@ -103,9 +103,11 @@ test('M4.2 T04 H01 H05 F02 · preserve dishes, transfer two tables and verify ki
   await click('立即叫起第 2 份')
   await click('确认叫起')
   await click('查看厨房任务')
-  await expect(page.locator('summary').filter({ hasText: '第 1 批' })).toContainText('A03')
-  await expect(page.locator('summary').filter({ hasText: '第 2 批' })).toContainText('A06')
-  await expect(page.locator('summary').filter({ hasText: '第 3 批' })).toContainText('A06')
+  await expect(page.locator('.kitchen-progress-card')).toHaveCount(1)
+  await expect(page.locator('.kitchen-progress-card')).toContainText('A06')
+  await expect(page.locator('.kitchen-progress-card')).toContainText('第 1 批')
+  await expect(page.locator('.kitchen-progress-card')).toContainText('第 2 批')
+  await expect(page.locator('.kitchen-progress-card')).toContainText('第 3 批')
   await shoot(page, info, 'kitchen-after-move')
   const final = await store.read()
   expect(final.tasks).toMatchObject([
@@ -240,6 +242,7 @@ test('M4.2 H03 H04 H06 · approval rules, assisted entry and sales attribution',
   const paidOrder = (await store.read()).orders[0]!
   expect(paidOrder.payment).toMatchObject({ paid: 500, collectedBy: 'Demo Front' })
   await click('订单')
+  await page.getByLabel('订单范围').selectOption('all')
   await page.locator('summary').click()
   const credit = page.getByRole('region', { name: '业绩归属', exact: true })
   await expect(credit).toContainText('业绩归属 · 按菜品归属')

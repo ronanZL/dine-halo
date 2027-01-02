@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { canApprove } from '../staff/index.ts'
 import { type Catalog, type Command } from '@dinehalo/contracts'
 import { activeSettings } from '../settings/index.ts'
@@ -138,7 +139,10 @@ export async function manage(
       const old = previous?.products.find((p) => p.code === code)
       const next = menu.products.find((p) => p.code === code)
       requireRule(
-        old && next && JSON.stringify(old) === JSON.stringify(next) && previous?.fried === menu.fried,
+        old &&
+          next &&
+          isDeepStrictEqual({ station: '热档', ...old }, { station: '热档', ...next }) &&
+          previous?.fried === menu.fried,
         'INVALID_MENU',
       )
     }

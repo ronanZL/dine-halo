@@ -340,14 +340,24 @@ html[lang='en'] .bag-actions button {
   background: transparent;
   padding: 0;
 }
+/* The form scrolls as a whole. Embedded panels must not shrink below their controls. */
+.settings-center .settings-body:not(.setting-module) {
+  grid-auto-rows: max-content;
+}
 .settings-body .m8-body {
   padding: 0;
 }
 .settings-body .m8-options {
   display: block;
 }
-.settings-body .m8-options button {
+.settings-body .m8 .m8-options button {
   width: 100%;
+  grid-template-columns: 1fr auto auto;
+  padding: 14px 16px;
+}
+.settings-body .m8-options small {
+  grid-column: 2;
+  grid-row: 1;
 }
 .settings-body .drawer-settings {
   grid-template-columns: minmax(145px, 1fr) 2.6fr;

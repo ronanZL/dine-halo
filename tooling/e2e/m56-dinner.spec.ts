@@ -122,7 +122,11 @@ test('M5 L06 · two paired stations, two C12 tasks and one closed day without pu
     await expect(a.pad).toBeVisible()
     await expect(b.table).toContainText('$27.40', { timeout: 12000 })
     await b.button('厨房').click()
-    await expect(page.getByText('待处理', { exact: true })).toHaveCount(2, { timeout: 12000 })
+    await expect(page.locator('.kitchen-progress-card')).toHaveCount(1, { timeout: 12000 })
+    await expect(page.locator('.kitchen-progress-card')).toContainText('A03')
+    await expect(
+      page.locator('.kitchen-progress-status').getByText('待制作', { exact: true }),
+    ).toHaveCount(6, { timeout: 12000 })
     await page.screenshot({ path: info.outputPath('l06-kitchen.png') })
     await b.button('堂食').click()
     await b.table.click()

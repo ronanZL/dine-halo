@@ -24,7 +24,10 @@ it('M10-03 M10-04 M11-04 one external reference, independent attempts and atomic
     const source = { platform: 'sample', ref: 'A-1', total: 1800, proof: 'TEST-1' }
     const receipt = await run('receive', source)
     expect(receipt.status).toBe(200)
-    expect(await run('receive', source)).toEqual(receipt)
+    expect(receipt.body).toMatchObject({ duplicate: false })
+    const again = await run('receive', source)
+    expect(again.status).toBe(200)
+    expect(again.body).toEqual({ key: (receipt.body as { key: string }).key, duplicate: true })
     expect((await run('receive', { ...source, total: 1900 })).status).toBe(409)
     const id = (receipt.body as { key: string }).key
     const lines = [{ code: 'C12', choices: ['egg', 'white'], revision: 1 }]

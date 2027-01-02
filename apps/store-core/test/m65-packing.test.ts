@@ -5,7 +5,8 @@ import type { DB } from '../src/platform/schema.ts'
 import { initialize } from '../src/platform/database.ts'
 import { execute } from '../src/platform/commands.ts'
 import { changeWork } from '../src/modules/kitchen/board.ts'
-import { packBoard, packItem } from '../src/modules/kitchen/packing.ts'
+import { packBoard, packItem, packOrder } from '../src/modules/kitchen/packing.ts'
+import { publishConfig, readConfig } from '../src/modules/kitchen/config.ts'
 import type { Operator } from '../src/modules/kitchen/actions.ts'
 
 const expo: Operator = { id: 'pack', role: 'expo', device: 'pass', stations: [] }
@@ -77,6 +78,30 @@ const check = (w: WorkView, checked = true, person = expo) =>
 async function finish() {
   for (const w of (await order()).items) await work(w, 'complete')
   for (const w of (await order()).items) await check(w)
+}
+async function cook() {
+  for (const w of (await order()).items) await work(w, 'complete')
+}
+const packAll = (person = expo) =>
+  db.transaction().execute(async (tx) => {
+    const current = (await packBoard(tx, person)).orders[0]!
+    await packOrder(
+      tx,
+      {
+        action: 'packOrder',
+        commandId: randomUUID(),
+        orderId: current.orderId,
+        version: current.version,
+      },
+      person,
+      Date.now(),
+    )
+  })
+async function setPackCheck(required: boolean) {
+  const { config, version } = await db.transaction().execute(readConfig)
+  await db
+    .transaction()
+    .execute((tx) => publishConfig(tx, { ...config, requirePackCheck: required }, version))
 }
 
 it('E01 E02 enforces completion, scope and version, revokes readiness on uncheck or recall', async () => {
@@ -268,4 +293,35 @@ it('E04 a partial table can settle and clear without linking checks to later gue
   const next = await seat()
   expect(next.entityId).not.toBe(ref.orderId)
   expect((await board()).orders.filter((o) => o.tableId === 'A03')).toHaveLength(0)
+})
+
+it('checks a finished takeout order in one action and keeps recall scoped to one item', async () => {
+  const { pickup } = await meal()
+  await expect(packAll()).rejects.toThrow()
+  await cook()
+  await expect(packAll(cashier)).rejects.toThrow()
+  await packAll()
+  expect((await order()).items.every((w) => w.checked)).toBe(true)
+  expect(await order()).toMatchObject({ eligible: true })
+  await ok(pickup(2, 'ready'))
+  await work((await order()).items[0]!, 'recall')
+  expect(await order()).toMatchObject({ ready: false, eligible: false })
+  expect((await order()).items.filter((w) => w.checked)).toHaveLength(2)
+})
+
+it('lets ready skip packing checks when the store turns the requirement off', async () => {
+  const { pay, pickup } = await meal()
+  await setPackCheck(false)
+  expect(await submit(pickup(2, 'ready'))).toMatchObject({
+    ok: false,
+    error: { code: 'PICKUP_BLOCKED' },
+  })
+  await cook()
+  expect(await order()).toMatchObject({ eligible: true })
+  expect((await order()).items.every((w) => !w.checked)).toBe(true)
+  await ok(pickup(2, 'ready'))
+  await pay(3)
+  await setPackCheck(true)
+  expect(await order()).toMatchObject({ ready: true, eligible: false })
+  await ok(pickup(4, 'collect'))
 })

@@ -110,7 +110,7 @@ test('P02-P05 P08 P09 P12-P18 paid and unpaid pickup across terminals', async ({
     await click('确认提交')
     await expect(button(page, '现金结账')).toBeEnabled()
     await click('厨房')
-    await expect(page.locator('summary').first()).toContainText('预计')
+    await expect(page.locator('.kitchen-progress-card').first()).toContainText('预计')
     await expect(page.locator('main')).not.toContainText('0166')
     await page.clock.setFixedTime(new Date(Date.now() + 25 * 60000))
     await click('取餐')
@@ -217,6 +217,7 @@ test('P02-P05 P08 P09 P12-P18 paid and unpaid pickup across terminals', async ({
     await button(next, '用原命令重试').click()
     await expect(next.getByText(/取餐处理已确认/)).toBeVisible()
     await button(next, '订单').click()
+    await next.getByLabel('订单范围').selectOption('done')
     await next
       .locator('summary')
       .filter({ hasText: /自取.*001/ })

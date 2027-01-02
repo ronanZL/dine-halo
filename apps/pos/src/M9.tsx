@@ -1,8 +1,10 @@
-import { stamp, primaryName } from './preferences.ts'
+import { stamp, primaryName, dishName } from './preferences.ts'
+import type { Product } from '@dinehalo/pricing'
 import { local } from './payments.ts'
 import { t as translate } from './translate.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowRight, TriangleAlert } from 'lucide-react'
 import type { Store } from './api.ts'
 import { money } from './ui.tsx'
 import { M10 } from './M10.tsx'
@@ -38,7 +40,11 @@ export function useWebAlerts(api: Store) {
   return permitted && alerts.data?.ok ? alerts.data : undefined
 }
 
+type MenuItem = Pick<Product, 'code' | 'zh' | 'en' | 'base'>
 type Connection = Availability & {
+  products?: MenuItem[]
+  changes?: { code: string; kind: string; fields: string[]; station?: string }[]
+  mode?: string
   lastHeartbeat: string | null
   pendingOrders: number
   latest: number | null
@@ -53,6 +59,141 @@ type Connection = Availability & {
   version: number
   pending: number
   error?: string
+}
+
+function MenuChanges({
+  current,
+  products,
+  version,
+  changes = [],
+}: {
+  changes?: Connection['changes']
+  current: MenuItem[]
+  products: MenuItem[]
+  version: number
+}) {
+  const before = new Map(current.map((p) => [p.code, p]))
+  const after = new Map(products.map((p) => [p.code, p]))
+  const removed = current.filter((p) => !after.has(p.code))
+  const labels = {
+    removed: local('移除', 'Removed'),
+    added: local('新增', 'Added'),
+    repriced: local('调价', 'Repriced'),
+    renamed: local('改名', 'Renamed'),
+    configured: local('配置调整', 'Settings changed'),
+    kept: local('保留', 'Kept'),
+  }
+  const groups: Record<keyof typeof labels, MenuItem[]> = {
+    removed,
+    added: [],
+    repriced: [],
+    renamed: [],
+    configured: [],
+    kept: [],
+  }
+  const details = new Map(changes.map((c) => [c.code, c]))
+  for (const item of products) {
+    const old = before.get(item.code)
+    if (!old) groups.added.push(item)
+    else if (old.base !== item.base) groups.repriced.push(item)
+    else if (old.zh !== item.zh || old.en !== item.en) groups.renamed.push(item)
+    else if (details.get(item.code)?.kind === 'edit') groups.configured.push(item)
+    else groups.kept.push(item)
+  }
+  return (
+    <div className="menu-comparison">
+      <div className="menu-impact">
+        <span>{local(`当前 ${current.length} 道菜`, `Current menu · ${current.length} items`)}</span>
+        <ArrowRight size={19} aria-hidden="true" />
+        <strong>
+          {local(
+            `应用 V${version} 后 ${products.length} 道菜`,
+            `After V${version} · ${products.length} items`,
+          )}
+        </strong>
+      </div>
+      {removed.length > 0 && (
+        <div className="menu-removal">
+          <TriangleAlert size={18} aria-hidden="true" />
+          {local(
+            `${removed.length} 道菜将从点餐菜单移除，已点菜品保留原价。`,
+            `${removed.length} ${removed.length === 1 ? 'item' : 'items'} will be removed. Existing orders keep their prices.`,
+          )}
+        </div>
+      )}
+      <table aria-label={local('菜单变更明细', 'Menu changes')}>
+        <thead>
+          <tr>
+            <th scope="col">{local('变更', 'Change')}</th>
+            <th scope="col">{local('菜品', 'Item')}</th>
+            <th scope="col">{local('当前基础价', 'Current base price')}</th>
+            <th scope="col">{local(`应用 V${version} 后`, `After V${version}`)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(Object.keys(groups) as (keyof typeof labels)[]).map((kind) =>
+            groups[kind].map((item) => {
+              const old = before.get(item.code)
+              const next = after.get(item.code)
+              const detail = details.get(item.code)
+              const settings =
+                detail?.kind === 'edit'
+                  ? detail.fields.filter((k) => !['base', 'en', 'zh', 'station'].includes(k))
+                  : []
+              const renamed = old && (old.zh !== item.zh || old.en !== item.en)
+              // A change to the secondary language can be hidden by a single-language preference.
+              const hiddenRename = renamed && dishName(old) === dishName(item)
+              const displayName = (p: MenuItem) => (hiddenRename ? p.zh + ' / ' + p.en : dishName(p))
+              return (
+                <tr key={item.code} data-change={kind}>
+                  <td>
+                    <span>
+                      {detail?.kind === 'archive'
+                        ? local('下架', 'Delisted')
+                        : detail?.kind === 'restore'
+                          ? local('恢复', 'Restored')
+                          : labels[kind]}
+                    </span>
+                  </td>
+                  <th scope="row">
+                    <span className="menu-code">{item.code}</span>
+                    {displayName(item)}
+                    {next && detail?.station && detail.fields.includes('station') && (
+                      <small>
+                        {local('档口', 'Station')} · {detail.station}
+                      </small>
+                    )}
+                    {settings.length > 0 && (
+                      <small>
+                        {settings.some((k) =>
+                          ['fried', 'modifiers', 'soups', 'hidden', 'template'].includes(k),
+                        )
+                          ? local('套餐或选项已调整', 'Options changed')
+                          : local('其他菜品设置已调整', 'Item settings changed')}
+                      </small>
+                    )}
+                    {renamed && (
+                      <small>
+                        {local('原名', 'Previously')} · {displayName(old)}
+                      </small>
+                    )}
+                  </th>
+                  <td>{old ? money(old.base) : '—'}</td>
+                  <td>{next ? money(next.base) : local('不再提供', 'Not offered')}</td>
+                </tr>
+              )
+            }),
+          )}
+        </tbody>
+      </table>
+      <small>
+        {local(
+          '按菜品编号对比名称和基础价，不含临时价和选项加价。',
+          'Names and base prices by item code. Overrides and extras are excluded.',
+        )}
+      </small>
+    </div>
+  )
 }
 
 function cloudMessage(code: string, simulation: boolean) {
@@ -95,6 +236,11 @@ function cloudMessage(code: string, simulation: boolean) {
       return local(
         '无法连接云端。请检查 Cloud Core 是否运行，再重试同步。本地仍可营业。',
         'Cloud unavailable. Check Cloud Core and retry. Local sales can continue.',
+      )
+    case 'LOCAL_CHANGED':
+      return local(
+        '门店菜单已变动，请在工作室重新读取并核对后发布。',
+        'Local menu changed. Refresh and review in Menu Studio.',
       )
     case 'LOCAL_DRAFT':
       return local(
@@ -143,6 +289,8 @@ export function CloudConnection({ api }: { api: Store }) {
   const [message, notify] = useState('')
   const [busy, working] = useState(false)
   const [review, preview] = useState<number>()
+  const bind = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const lock = useRef(false)
   const { access, session } = api.station!
   const client = useQueryClient()
@@ -152,7 +300,7 @@ export function CloudConnection({ api }: { api: Store }) {
   )
   const load = useCallback(
     async (
-      action: 'status' | 'snapshot' | 'connect' | 'applyMenu' | 'toggle' | 'retry',
+      action: 'status' | 'snapshot' | 'connect' | 'previewMenu' | 'applyMenu' | 'toggle' | 'retry',
       version?: number,
       toggle?: Toggle,
     ) => {
@@ -168,7 +316,11 @@ export function CloudConnection({ api }: { api: Store }) {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             action: op,
-            ...(op === 'applyMenu' ? { version } : op === 'toggle' ? toggle : {}),
+            ...(op === 'applyMenu' || op === 'previewMenu'
+              ? { version }
+              : op === 'toggle'
+                ? toggle
+                : {}),
           }),
           signal: AbortSignal.timeout(12000),
         })
@@ -194,6 +346,10 @@ export function CloudConnection({ api }: { api: Store }) {
           return
         }
         show(result)
+        if (action === 'previewMenu') {
+          preview(version)
+          return
+        }
         if (action !== 'status' && action !== 'snapshot')
           void client.invalidateQueries({ queryKey: alertKey })
         if (action === 'connect')
@@ -217,7 +373,11 @@ export function CloudConnection({ api }: { api: Store }) {
     void load('status')
   }, [load])
   useEffect(() => {
-    if (review !== undefined) return
+    if (review !== undefined) {
+      panel.current?.focus({ preventScroll: true })
+      panel.current?.scrollIntoView({ block: 'start' })
+      return
+    }
     const timer = setInterval(() => {
       if (!document.hidden) void load('snapshot')
     }, 30000)
@@ -340,7 +500,12 @@ export function CloudConnection({ api }: { api: Store }) {
           <dt>{local('自动同步', 'Automatic sync')}</dt>
           <dd>{info?.auto ? local('已开启', 'Enabled') : local('未开启', 'Disabled')}</dd>
         </dl>
-        <button className="cloud-action" disabled={unavailable} onClick={() => void load('connect')}>
+        <button
+          ref={bind}
+          className="cloud-action"
+          disabled={unavailable}
+          onClick={() => void load('connect')}
+        >
           {info?.bound
             ? local('同步营业数据', 'Sync sales')
             : local('绑定并同步营业数据', 'Bind and sync sales')}
@@ -365,30 +530,69 @@ export function CloudConnection({ api }: { api: Store }) {
           </dd>
         </dl>
         {review !== undefined ? (
-          <div className="cloud-review">
-            <b>{local('发布原因', 'Release reason')}</b>
-            <p>{info?.reason || '—'}</p>
-            <p className="warning">
-              {local(
-                '将替换当前菜单。请先核对门店和本地草稿，已点菜品保留原价。',
-                'This replaces the current menu. Check the store and local drafts first. Ordered items keep their prices.',
-              )}
-            </p>
-            <button disabled={busy} onClick={() => preview(undefined)}>
-              {translate('取消')}
-            </button>
-            <button
-              className="cloud-action"
-              disabled={unavailable}
-              onClick={() => void load('applyMenu', review)}
-            >
-              {local('确认应用', 'Apply')} V{review}
-            </button>
+          <div className="cloud-review" ref={panel} tabIndex={-1}>
+            <div className="menu-release">
+              <b>{local('发布原因', 'Release reason')}</b>
+              <span>{info?.reason || '—'}</span>
+            </div>
+            {!info?.bound && (
+              <div className="menu-binding">
+                <span id="menu-bind-hint">
+                  {local(
+                    '应用菜单前，请先绑定门店并同步营业数据。',
+                    'Bind the store and sync sales before applying this menu.',
+                  )}
+                </span>
+                <button
+                  className="cloud-action"
+                  disabled={unavailable}
+                  onClick={() => {
+                    bind.current?.focus()
+                    bind.current?.scrollIntoView({ block: 'center' })
+                  }}
+                >
+                  {local('前往绑定', 'Go to binding')}
+                </button>
+              </div>
+            )}
+            {info?.products && (
+              <MenuChanges
+                version={review}
+                changes={info.changes}
+                current={state.catalog.history.at(-1)?.products.filter((p) => !p.archived) ?? state.menu}
+                products={info.products}
+              />
+            )}
+            <div className="menu-decision">
+              <span>
+                {info?.mode === 'merge'
+                  ? local(
+                      '增量更新 · 确认后按上表启用新版本。新菜缺少路由时按已有档口补齐，保留现有厨房规则。',
+                      'Incremental update. Existing routes stay in place. New items can use a matching station.',
+                    )
+                  : local(
+                      '确认后将替换本店整份菜单。请先核对本地草稿。',
+                      'This replaces the entire store menu. Check local drafts first.',
+                    )}
+              </span>
+              <button disabled={busy} onClick={() => preview(undefined)}>
+                {translate('取消')}
+              </button>
+              <button
+                className="cloud-action"
+                disabled={unavailable || !info?.bound || !update || review !== info.latest}
+                aria-describedby={!info?.bound ? 'menu-bind-hint' : undefined}
+                onClick={() => void load('applyMenu', review)}
+              >
+                {local('确认应用', 'Apply')} V{review}
+              </button>
+            </div>
           </div>
         ) : (
           <button
-            disabled={unavailable || !info?.bound || !update}
-            onClick={() => preview(info?.latest ?? undefined)}
+            className="cloud-action"
+            disabled={unavailable || !update}
+            onClick={() => void load('previewMenu', info?.latest ?? undefined)}
           >
             {local('查看菜单更新', 'Review menu update')}
           </button>

@@ -1,8 +1,8 @@
 # DineHalo · 北美中餐 POS
 
-**M8–M13 本机候选版**　[收银、交班和运维试用](docs/development/m8-m13-manual.md) · [云端菜单与网页下单](docs/development/m9-cloud.md) · [A–D 演练与首店缺口](docs/development/m13-verification.md)。[M8.1](docs/specs/m8-1.md) 从左侧「钱箱」或顶部钱箱状态进入，报表与日结在「营业」。仅供虚构门店验证，首店暂缓切换。
+**M8–M13 本机候选版**　[收银、交班和运维试用](docs/development/m8-m13-manual.md) · [M10 人工核验清单](docs/development/m10-manual.md) · [M11 人工核验清单](docs/development/m11-manual.md) · [云端菜单与网页下单](docs/development/m9-cloud.md) · [A–D 演练与首店缺口](docs/development/m13-verification.md)。[M8.1](docs/specs/m8-1.md) 从左侧「钱箱」或顶部钱箱状态进入，报表与日结在「营业」。2027-01-01 用户确认 M9 简单人工核验通过，M8 暂时判定核验通过。2027-01-02 用户确认 M10 本机人工核验基本完成。M11–M13 仍待核验。仅供虚构门店验证，首店暂缓切换。
 
-**M7 银行卡与小费 · [本地模拟试用](docs/development/m7-manual.md)**　[九项产品决策](docs/specs/m7.md) · [42 项验收场景](docs/specs/m7-acceptance.md) · [分阶段计划](docs/development/m7-plan.md)。在本树构建后运行 `pnpm dev:store`，默认使用 [4370 端口](http://127.0.0.1:4370/)。模拟库独立，只用虚构资料，真实渠道另验。
+**M7 银行卡与小费 · [本地模拟试用](docs/development/m7-manual.md)**　[九项产品决策](docs/specs/m7.md) · [42 项验收场景](docs/specs/m7-acceptance.md) · [分阶段计划](docs/development/m7-plan.md)。在本树构建后运行 `pnpm dev:store`，默认使用 [4370 端口](http://127.0.0.1:4370/)。2027-01-01 用户暂时判定本机核验通过。模拟库独立，只用虚构资料，真实渠道另验。
 
 **M6 厨房与出餐 · 本机验收**　[研发收尾、运行包与 L4 清单](docs/development/m6-release.md)　[分厨、打印、厨显、核对和日结](docs/development/m6-kitchen.md) · [岗位与升级](docs/development/m6-identity.md) · [总体规格](docs/specs/m6.md) · [验收](docs/specs/m6-acceptance.md) · [实施记录](docs/development/m6-plan.md)。升级至 020_dispatch 前停服并一致备份。营业模式发布打印设备后会真实发送。实体设备和现场恢复待验，暂缓门店发布。
 

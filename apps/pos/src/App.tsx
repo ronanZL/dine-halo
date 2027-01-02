@@ -41,6 +41,7 @@ import { Pickup } from './Pickup.tsx'
 import { Quick } from './Quick.tsx'
 import { Order } from './Order.tsx'
 import { Records } from './Records.tsx'
+import { KitchenProgress } from './kitchen/Progress.tsx'
 const sections = [
   ['floor', '堂食', LayoutGrid],
   ['pickup', '取餐', ShoppingBag],
@@ -450,7 +451,7 @@ export function App({
             {['history', 'web', 'platform'].includes(page) && station.session.role !== 'server' && (
               <>
                 <button aria-pressed={page === 'history'} onClick={() => navigate('history')}>
-                  {translate('订单列表')}{' '}
+                  {translate('订单')}{' '}
                 </button>
                 <button aria-pressed={page === 'web'} onClick={() => navigate('web')}>
                   {translate('网页订单')}{' '}
@@ -535,6 +536,8 @@ export function App({
             ) : (
               <Floor key={day?.id} state={state} api={api} clear={() => setNotice('')} />
             )
+          ) : page === 'kitchen' ? (
+            <KitchenProgress state={state} />
           ) : page === 'audit' && station?.manager ? (
             <AuditSearch access={station.access} />
           ) : (
@@ -542,7 +545,7 @@ export function App({
               settlement={page === 'report' && report === '日结管理'}
               state={state}
               api={api}
-              page={page === 'report' || page === 'audit' || page === 'kitchen' ? page : 'history'}
+              page={page === 'report' || page === 'audit' ? page : 'history'}
             />
           )}
         </fieldset>

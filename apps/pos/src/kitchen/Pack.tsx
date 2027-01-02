@@ -17,6 +17,7 @@ export function Pack({
 }) {
   const [filter, show] = useState('')
   const [query, search] = useState('')
+  const [confirm, setConfirm] = useState<PackBoard['orders'][number]>()
   const { data, banner, submit, disabled } = useLiveBoard<PackBoard>(token, { action: 'packing' }, t)
   const approve = role === 'owner' || role === 'manager' || role === 'expo'
   const register = role === 'owner' || role === 'manager' || role === 'cashier'
@@ -91,6 +92,13 @@ export function Pack({
           const count = active.filter((item) =>
             takeout ? item.checked : item.progress === 'completed',
           ).length
+          const canPackOrder =
+            takeout &&
+            approve &&
+            !order.missing &&
+            active.length > 0 &&
+            active.every((item) => item.progress === 'completed' && !item.notice) &&
+            active.some((item) => !item.checked)
           return (
             <article key={order.orderId} className="pack-order">
               <div className="id-row">
@@ -120,6 +128,11 @@ export function Pack({
                         : t('尚未齐备', 'Not ready')}
                   </span>
                 )}
+                {canPackOrder && (
+                  <button className="primary" onClick={() => setConfirm(order)}>
+                    {t('整单核对', 'Check order')}
+                  </button>
+                )}
                 {!takeout && <span>{t('可分批出餐', 'Serve in batches')}</span>}
               </div>
               {order.missing > 0 && (
@@ -130,6 +143,45 @@ export function Pack({
                     'Check unsent, held, replacement and legacy items.',
                   )}
                 </p>
+              )}
+              {confirm?.orderId === order.orderId && (
+                <div className="pack-confirm" role="dialog" aria-labelledby={'pack-' + order.orderId}>
+                  <strong id={'pack-' + order.orderId}>
+                    {t('确认整单核对', 'Confirm order check')} ·{' '}
+                    {order.tableId ??
+                      (order.pickup !== null ? '#' + order.pickup : order.orderId.slice(-7))}
+                  </strong>
+                  {active.map((item) => (
+                    <p key={item.id}>
+                      {item.body.code} · {english ? item.body.en : item.body.zh}
+                      {[item.body.spec, ...item.body.options, ...item.body.modifiers, item.body.note]
+                        .filter(Boolean)
+                        .map((text) => ' · ' + text)
+                        .join('')}
+                    </p>
+                  ))}
+                  <div className="id-row">
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        if (!confirm) return
+                        const current = confirm
+                        setConfirm(undefined)
+                        void submit({
+                          action: 'packOrder',
+                          commandId: crypto.randomUUID(),
+                          orderId: current.orderId,
+                          version: current.version,
+                        })
+                      }}
+                    >
+                      {t('确认整单核对', 'Confirm order check')}
+                    </button>
+                    <button className="secondary" onClick={() => setConfirm(undefined)}>
+                      {t('取消', 'Cancel')}
+                    </button>
+                  </div>
+                </div>
               )}
               {order.items.map((item) => {
                 const body = item.body

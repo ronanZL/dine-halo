@@ -2,7 +2,7 @@ import type { OrderId, PortionId, TaskId, TableId } from '@dinehalo/domain-primi
 import { newId, type Tx, type Schema } from '../../platform/schema.ts'
 export { listLegacy, reviewLegacy } from './legacy.ts'
 export { syncKitchen } from './batch.ts'
-export { readConfig, previewConfig } from './config.ts'
+export { readConfig, previewConfig, publishConfig } from './config.ts'
 export { kitchenAction } from './actions.ts'
 export type { TicketBody } from './jobs.ts'
 export { claimJob, finishJob, recoverSending } from './spool.ts'
@@ -10,7 +10,8 @@ export { sendTicket } from './device.ts'
 export { workBoard } from './board.ts'
 export { printBoard } from './print-admin.ts'
 export { receiptJobs, paymentSlip } from './receipts.ts'
-export { packBoard, guardPickup } from './packing.ts'
+export { packBoard, packOrder, guardPickup } from './packing.ts'
+export { progressBoard } from './progress.ts'
 export { carryPreview, confirmCarry } from './carry.ts'
 
 export async function createBatch(tx: Tx, orderId: OrderId, commandId: string, at: string) {

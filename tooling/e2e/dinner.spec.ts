@@ -92,9 +92,11 @@ test('M4.7 B15 C18 C19 · cash controls and editing the remaining checks', async
   const second = (await store.read()).settlements!.find((r) => r.paid === 3100)!
   await click('返回桌图')
   await click('订单')
-  await page.getByLabel('按流水查找').fill(second.id)
-  for (const tab of ['订单历史', '账单历史', '收款记录']) {
+  await page.getByLabel('查找订单').fill(second.id)
+  await expect(page.getByText(second.id, { exact: false }).first()).toBeVisible()
+  for (const tab of ['账单历史', '收款记录']) {
     await click(tab)
+    await page.getByLabel('按流水查找').fill(second.id)
     await expect(page.getByText(second.id, { exact: false }).first()).toBeVisible()
   }
   await click('堂食')

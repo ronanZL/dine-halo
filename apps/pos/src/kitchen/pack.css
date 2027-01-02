@@ -29,3 +29,10 @@
   min-width: 116px;
   max-width: 100%;
 }
+.pack-confirm {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+}

@@ -66,6 +66,14 @@ it.runIf(process.env.DINEHALO_TEST_PG)(
         'ROLLBACK_NOT_FOUND',
       )
       expect((await call('publish', publish, manager)).version).toBe(1)
+      const preview = { generation: 1, version: 1 }
+      expect((await call('hostPreview', preview, otherHost)).error).toBe('FORBIDDEN')
+      expect((await call('hostPreview', { ...preview, version: 2 })).error).toBe('STALE_MENU')
+      expect(await call('hostPreview', preview)).toEqual({
+        ok: true,
+        version: 1,
+        products: [{ code: 'C12', zh: '左宗鸡', en: 'General Tso', base: 1295 }],
+      })
       expect(await call('publish', publish, manager)).toMatchObject({ error: 'STALE', latest: 1 })
       const due = new Date(now + 1800000).toISOString()
       expect((await call('menu', { due })).open).toBe(false)

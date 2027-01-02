@@ -9,6 +9,7 @@ import {
   splitState,
 } from './modules/billing/index.ts'
 import { locations, groupViews, readService } from './modules/dining/index.ts'
+import { progressBoard } from './modules/kitchen/index.ts'
 import { contactsEnabled } from './platform/contacts.ts'
 import { settingsHistory } from './modules/settings/index.ts'
 import { catalog, current } from './modules/menu/index.ts'
@@ -293,6 +294,7 @@ export async function snapshot(
       : {}),
     days: days.map((d) => ({ ...d, report: d.report ? JSON.parse(d.report) : null })),
     orders,
+    kitchenProgress: await progressBoard(db),
     tasks: (
       await db
         .selectFrom('tasks as t')

@@ -6,7 +6,7 @@ import { requireRule } from '../../platform/errors.ts'
 import { locations } from '../dining/index.ts'
 import type { Operator } from './actions.ts'
 import { workBoard } from './board.ts'
-import { components } from './config.ts'
+import { components, readConfig } from './config.ts'
 
 function orders(tx: Tx) {
   return tx
@@ -63,12 +63,21 @@ async function readiness(tx: Tx, ids: OrderId[], byOrder: Map<string, Part[]>) {
       const expected = components(JSON.parse(p.snapshot) as PriceSnapshot, null, p.id)
       missing += expected.filter((e) => !parts?.some((w) => w.component === e.componentId)).length
     }
-    const eligible =
+    const cooked =
       !!lines.length &&
       !missing &&
-      items.every((w) => !w.notice && w.active && w.progress === 'completed' && w.checked)
-    return { missing, eligible, unsent, waiting }
+      items.every((w) => !w.notice && w.active && w.progress === 'completed')
+    const packed = cooked && items.every((w) => w.checked)
+    return { missing, eligible: packed, cooked, unsent, waiting }
   })
+}
+
+async function packRequired(tx: Tx) {
+  return (await readConfig(tx)).config.requirePackCheck !== false
+}
+
+function readyNow(state: { eligible: boolean; cooked: boolean }, required: boolean) {
+  return required ? state.eligible : state.cooked
 }
 
 export async function packBoard(tx: Tx, person: Operator): Promise<PackBoard> {
@@ -87,6 +96,7 @@ export async function packBoard(tx: Tx, person: Operator): Promise<PackBoard> {
     rows.map((o) => o.id),
     items,
   )
+  const required = await packRequired(tx)
   return {
     ok: true,
     orders: rows.map((o, index) => ({
@@ -97,7 +107,7 @@ export async function packBoard(tx: Tx, person: Operator): Promise<PackBoard> {
       mode: o.mode ?? 'table',
       paid: o.status === 'paid',
       ready: !!o.ready,
-      eligible: states[index]!.eligible,
+      eligible: readyNow(states[index]!, required),
       missing: states[index]!.missing,
       items: items.get(o.id) ?? [],
     })),
@@ -134,11 +144,59 @@ export async function packItem(
     await tx.updateTable('pickups').set({ ready: null }).where('order_id', '=', w.order_id).execute()
 }
 
+export async function packOrder(
+  tx: Tx,
+  input: Extract<KitchenRequest, { action: 'packOrder' }>,
+  person: Operator,
+  at: number,
+): Promise<void> {
+  void at
+  requireRule(['expo', 'manager', 'owner'].includes(person.role), 'FORBIDDEN')
+  const order = await orders(tx)
+    .select(['o.id', 'o.version'])
+    .where('o.id', '=', input.orderId as OrderId)
+    .where('q.mode', '=', 'toGo')
+    .executeTakeFirst()
+  requireRule(order, 'INVALID_STATE')
+  requireRule(order.version === input.version, 'VERSION_CONFLICT')
+  const rows = await tx
+    .selectFrom('kitchen_work')
+    .select([
+      'id',
+      'component',
+      'portion_id as portionId',
+      'active',
+      'checked',
+      'progress',
+      'notice',
+      'version',
+    ])
+    .where('order_id', '=', order.id)
+    .where((eb) => eb.or([eb('active', '=', 1), eb('notice', 'is not', null)]))
+    .execute()
+  const parts = rows.map((w) => ({ ...w, active: !!w.active, checked: !!w.checked }))
+  const [state] = await readiness(tx, [order.id as OrderId], new Map([[order.id, parts]]))
+  requireRule(state && !state.unsent, 'UNSENT')
+  requireRule(state && !state.waiting, 'WHOLE_SET')
+  requireRule(state?.cooked, 'PICKUP_BLOCKED')
+  const pending = rows.filter((w) => w.active && !w.checked)
+  requireRule(pending.length, 'INVALID_STATE')
+  for (const w of pending) {
+    const updated = await tx
+      .updateTable('kitchen_work')
+      .set({ checked: 1, version: w.version + 1 })
+      .where('id', '=', w.id)
+      .where('version', '=', w.version)
+      .executeTakeFirst()
+    requireRule(updated.numUpdatedRows === 1n, 'VERSION_CONFLICT')
+  }
+}
+
 export async function guardPickup(tx: Tx, c: Command, at: number): Promise<void> {
   if (c.kind !== 'pickup' || c.step === 'undo') return
   const id = c.orderId as OrderId
   const order = await orders(tx)
-    .select('o.version')
+    .select(['o.version', 'p.ready'])
     .where('o.id', '=', id)
     .where('q.mode', '=', 'toGo')
     .executeTakeFirst()
@@ -153,8 +211,12 @@ export async function guardPickup(tx: Tx, c: Command, at: number): Promise<void>
   const parts = rows.map((w) => ({ ...w, active: !!w.active, checked: !!w.checked }))
   const [state] = await readiness(tx, [id], new Map([[id, parts]]))
   requireRule(state && !state.unsent, 'UNSENT')
-  requireRule(!state.waiting, 'WHOLE_SET')
-  requireRule(state.eligible, 'PICKUP_BLOCKED')
+  requireRule(state && !state.waiting, 'WHOLE_SET')
+  const required = await packRequired(tx)
+  requireRule(
+    state && (c.step === 'collect' && order.ready ? state.cooked : readyNow(state, required)),
+    'PICKUP_BLOCKED',
+  )
   // The existing pickup command validates payment and performs delivery in this same transaction.
   if (c.step === 'collect')
     await tx

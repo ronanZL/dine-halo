@@ -141,6 +141,7 @@ test('M7 A01 F02 T01 T03 P02 R03 S02 S03 · mixed tender, unresolved charge and 
     await expect(page.locator('.m7-op')).toHaveCount(1)
     await button('关闭').click()
     await button('订单').click()
+    await page.getByLabel('订单范围').selectOption('all')
     await page.locator('summary').filter({ hasText: 'A03' }).first().click()
     await button('补小费').click()
     await button('20%').click()

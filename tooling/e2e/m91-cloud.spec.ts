@@ -13,6 +13,7 @@ test('M9.4 binding keeps web orders paused and displays the cloud release', asyn
   const calls: string[] = []
   const heartbeats: unknown[] = []
   let offline = true
+  let version = 2
   const probe = Promise.withResolvers<void>()
   const release = Promise.withResolvers<void>()
   let hold = false
@@ -31,11 +32,30 @@ test('M9.4 binding keeps web orders paused and displays the cloud release', asyn
         await release.promise
       }
       if (req.url?.endsWith('/heartbeat')) heartbeats.push(JSON.parse(body).paused)
+      if (req.url?.endsWith('/hostPreview')) {
+        res.end(
+          JSON.stringify({
+            ok: true,
+            version,
+            products:
+              version === 3
+                ? [
+                    { code: 'C12', zh: '左宗鸡午餐套餐', en: 'Lunch special', base: 1295 },
+                    { code: 'T01', zh: '茉莉花茶', en: 'Jasmine Tea', base: 250 },
+                  ]
+                : [
+                    { code: 'T01', zh: '茉莉花茶', en: 'Jasmine Tea', base: 350 },
+                    { code: 'T02', zh: '绿茶', en: 'Green Tea', base: 275 },
+                  ],
+          }),
+        )
+        return
+      }
       res.end(
         JSON.stringify({
           ok: true,
           through: 0,
-          version: 2,
+          version,
           reason: '测试菜单',
           orders: [],
           open: false,
@@ -78,6 +98,7 @@ test('M9.4 binding keeps web orders paused and displays the cloud release', asyn
       await expect(page.getByRole('button', { name: '开启网页接单' })).toBeDisabled()
       await expect(page.getByText('网页接单 · Online orders')).toHaveCount(0)
       await expect(page.getByRole('alert')).toContainText('无法连接云端')
+      await expect(page.getByRole('button', { name: '查看菜单更新' })).toBeDisabled()
       expect(calls.every((p) => p.endsWith('/hostStatus'))).toBe(true)
       offline = false
       // A slow remote probe must not occupy the local worker queue.
@@ -95,6 +116,30 @@ test('M9.4 binding keeps web orders paused and displays the cloud release', asyn
       hold = false
       release.resolve()
       await expect(page.getByText('云端在线', { exact: true })).toBeVisible()
+      const apply = page.getByRole('button', { name: '确认应用 V2' })
+      await expect(page.getByRole('button', { name: '查看菜单更新' })).toBeEnabled()
+      await click('查看菜单更新')
+      await expect(page.getByText('测试菜单', { exact: true })).toBeVisible()
+      await expect(page.getByText('应用菜单前，请先绑定门店并同步营业数据。')).toBeVisible()
+      await expect(apply).toBeDisabled()
+      const preview = page.locator('.cloud-review')
+      const row = (code: string) => preview.getByRole('row').filter({ hasText: code })
+      await expect(preview.getByText('当前 7 道菜')).toBeVisible()
+      await expect(preview.getByText('应用 V2 后 2 道菜')).toBeVisible()
+      await expect(row('T01')).toContainText('调价')
+      await expect(row('T01')).toContainText('$2.50')
+      await expect(row('T01')).toContainText('$3.50')
+      await expect(row('T02')).toContainText('新增')
+      await expect(row('T02')).toContainText('$2.75')
+      await expect(row('C12')).toContainText('移除')
+      await expect(row('C12')).toContainText('左宗鸡')
+      await page.locator('.cloud-review').screenshot({ path: info.outputPath('unbound.png') })
+      await click('取消')
+      await expect(apply).toHaveCount(0)
+      expect(calls.every((p) => p.endsWith('/hostStatus') || p.endsWith('/hostPreview'))).toBe(true)
+      await click('查看菜单更新')
+      await click('前往绑定')
+      await expect(page.getByRole('button', { name: '绑定并同步营业数据' })).toBeFocused()
       await click('绑定并同步营业数据')
       await expect(page.getByText('已绑定', { exact: true })).toBeVisible()
       await expect(page.getByTestId('web-availability')).toHaveText('暂停接单')
@@ -105,6 +150,30 @@ test('M9.4 binding keeps web orders paused and displays the cloud release', asyn
       await expect(page.getByText('本地菜单', { exact: true })).toBeVisible()
       await click('查看菜单更新')
       await expect(page.getByText('测试菜单', { exact: true })).toBeVisible()
+      await expect(apply).toBeEnabled()
+      await click('取消')
+      version = 3
+      await click('刷新状态')
+      await expect(page.getByText('V3', { exact: true })).toBeVisible()
+      await click('查看菜单更新')
+      await expect(preview.getByText('应用 V3 后 2 道菜')).toBeVisible()
+      await expect(preview).toContainText('5 道菜将从点餐菜单移除')
+      await expect(preview.locator('tbody tr')).toHaveCount(7)
+      await expect(preview.locator('tbody tr').filter({ hasText: '移除' })).toHaveCount(5)
+      await expect(row('T01')).toContainText('保留')
+      await expect(row('C12')).toContainText('改名')
+      await expect(row('C12')).toContainText('原名')
+      await expect(row('C12')).toContainText('Lunch special')
+      await expect(row('A01')).toContainText('不再提供')
+      expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.screenshot({ path: info.outputPath('replacement.png') })
+      const language = page.getByLabel('语言 / Language')
+      await language.selectOption('en')
+      await expect(row('A01')).toContainText('Not offered')
+      await expect(row('C12')).toContainText('Previously')
+      expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.screenshot({ path: info.outputPath('replacement-en.png') })
+      await language.selectOption('zh')
       await click('取消')
       expect(heartbeats.length).toBeGreaterThan(0)
       expect(heartbeats.every((paused) => paused === true)).toBe(true)

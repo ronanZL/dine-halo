@@ -1,0 +1,71 @@
+.kitchen-progress-filters {
+  display: grid;
+  grid-template-columns: 1fr 160px;
+  gap: 12px;
+  margin: 24px 0 16px;
+}
+.kitchen-progress-filters label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kitchen-progress-filters input,
+.kitchen-progress-filters select {
+  background: white;
+  border: 1px solid #afcbc4;
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.kitchen-progress-filters input {
+  width: 100%;
+}
+.kitchen-progress-filters :focus {
+  outline: 2px solid #00856e;
+}
+.kitchen-progress-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 390px), 1fr));
+  gap: 18px;
+}
+.kitchen-progress-card {
+  background: white;
+  border: 1px solid #d1e1dc;
+  border-top: 4px solid #eda341;
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.kitchen-progress-card.done {
+  border-top-color: #00856e;
+}
+.kitchen-progress-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.kitchen-progress-lines {
+  padding: 12px;
+  background: #f4f8f7;
+  border-radius: 8px;
+}
+.kitchen-progress-lines p + p {
+  border-top: 1px solid #deeae6;
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.kitchen-progress-lines small {
+  display: block;
+  color: #415856;
+  margin-top: 4px;
+}
+.kitchen-progress-status {
+  font-weight: 650;
+}
+.kitchen-progress-ticket {
+  color: #9a3412;
+}

@@ -1,5 +1,6 @@
 import { t as translate } from './translate.ts'
 import { useState, useEffect, useRef } from 'react'
+import { messages, type ErrorCode } from '@dinehalo/contracts'
 import type { Store } from './api.ts'
 import { money, useNav, Feedback } from './ui.tsx'
 import { ContactButton, usePhoneSearch } from './Contact.tsx'
@@ -55,6 +56,8 @@ export function M10({
   const [message, notify] = useState('')
   const [busy, wait] = useState(false)
   const lock = useRef(false)
+  const receiveForm = useRef<HTMLFormElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
   const [unknown, retry] = useState<Input>()
   const [show, reveal] = useState<{ orderId: string; address: string }>()
   const [items, fill] = useState<Line[]>([])
@@ -112,6 +115,9 @@ export function M10({
       return () => clearTimeout(timer)
     }
   }, [show])
+  useEffect(() => {
+    if (message) notice.current?.scrollIntoView({ block: 'nearest' })
+  }, [message])
   async function run(action: string, fields: object = {}) {
     if (lock.current || api.offline) return
     lock.current = true
@@ -125,16 +131,32 @@ export function M10({
       const result = await res.json()
       retry(undefined)
       if (!res.ok) {
+        const code = result.error?.code ?? result.error
         notify(
           result.error === 'MENU_CHANGED'
             ? translate('请核对商品、价格及经理差额确认')
-            : translate('未执行 · ') + (result.error?.code ?? result.error ?? res.status),
+            : payload.action === 'receive' && code === 'COMMAND_MISMATCH'
+              ? translate('同一平台单号已登记，但金额或凭据不同，请核对')
+              : translate('未执行 · ') +
+                translate(
+                  typeof code === 'string' && code in messages
+                    ? messages[code as ErrorCode]
+                    : String(code ?? res.status),
+                ),
         )
         return
       }
-      if (action === 'address') reveal({ orderId: String(payload.orderId), address: result.address })
-      else notify(result.pickup ? translate('已接单 · #') + result.pickup : translate('操作成功'))
-      if (action === 'accept') {
+      if (payload.action === 'address')
+        reveal({ orderId: String(payload.orderId), address: result.address })
+      else if (payload.action === 'receive') {
+        receiveForm.current?.reset()
+        notify(
+          result.duplicate
+            ? translate('该平台单已登记，未重复建单')
+            : translate('已登记来单，请映射餐品'),
+        )
+      } else notify(result.pickup ? translate('已接单 · #') + result.pickup : translate('操作成功'))
+      if (payload.action === 'accept') {
         fill([])
         select('')
       }
@@ -156,15 +178,19 @@ export function M10({
   return (
     <div className="m10">
       {!web && <Feedback api={api} />}
-      {message && <p role="status">{message}</p>}
-      {unknown && (
-        <button
-          className="primary"
-          disabled={busy || api.offline}
-          onClick={() => void run(unknown.action)}
-        >
-          {translate('核对原操作')}{' '}
-        </button>
+      {(message || unknown) && (
+        <div className="m10-notice" ref={notice}>
+          {message && <p role="status">{message}</p>}
+          {unknown && (
+            <button
+              className="primary"
+              disabled={busy || api.offline}
+              onClick={() => void run(unknown.action)}
+            >
+              {translate('核对原操作')}{' '}
+            </button>
+          )}
+        </div>
       )}
       {board && (
         <fieldset disabled={busy || api.busy || api.offline || !!api.uncertain || !!unknown}>
@@ -218,6 +244,7 @@ export function M10({
           <details hidden={delivery || web}>
             <summary>{translate('手录平台已付单')}</summary>
             <form
+              ref={receiveForm}
               onSubmit={(e) => {
                 e.preventDefault()
                 const v = new FormData(e.currentTarget)

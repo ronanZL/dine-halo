@@ -179,6 +179,7 @@ test('M4.7 H04 · original, last and item owners on the same $80 order', async (
   const paid = (await store.read()).orders[0]!
   expect(paid.payment).toMatchObject({ paid: 8000, collectedBy: 'Demo Front' })
   await click('订单')
+  await page.getByLabel('订单范围').selectOption('all')
   await page.locator('summary').click()
   const credit = page.getByRole('region', { name: '业绩归属', exact: true })
   await expect(credit.locator('span')).toHaveText(['Demo Lin $50.00', 'Demo Chen $30.00'])

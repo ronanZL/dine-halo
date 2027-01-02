@@ -3,6 +3,18 @@
   gap: 14px;
   overflow-wrap: anywhere;
 }
+.m10-notice {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fff;
+  padding: 8px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.m10-notice p {
+  margin: 0;
+  font-weight: 600;
+}
 .m10 input,
 .m10 select {
   background: white;

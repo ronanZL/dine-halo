@@ -3,7 +3,16 @@ import { mixedReceipt, signed } from './payments.ts'
 import { Closing, BatchReport, ExternalPayment } from './Closing.tsx'
 import { t as translate } from './translate.ts'
 import { useState } from 'react'
-import { messages, type State, type KitchenTicket, type Task, type ErrorCode } from '@dinehalo/contracts'
+import { Search } from 'lucide-react'
+import {
+  messages,
+  type State,
+  type KitchenTicket,
+  type Task,
+  type ErrorCode,
+  type OrderView,
+  type KitchenProgressOrder,
+} from '@dinehalo/contracts'
 import { ClearDialog } from './Floor.tsx'
 import { PaymentTrail, forOrder, PaidNotes } from './Collections.tsx'
 import { VacancyDialog, waitingSessions, type Vacancy } from './Groups.tsx'
@@ -11,11 +20,71 @@ import { CreditPreview } from './Service.tsx'
 import type { DiningView } from '@dinehalo/contracts'
 import type { Store } from './api.ts'
 import { orderLabel, useNav, labels, time, money, activeOrder, type Page } from './ui.tsx'
-import { ContactButton } from './Contact.tsx'
+import { ContactButton, usePhoneSearch } from './Contact.tsx'
 import { displayDue } from './Reservation.tsx'
 import { primaryName, dateText, dishName, stamp } from './preferences.ts'
 import { Lines } from './Order.tsx'
 import { seatLabel } from './PortionEditor.tsx'
+import './history.css'
+function unfinished(order: OrderView) {
+  if (order.status === 'cancelled') return false
+  if (order.collection) return !order.collection.collected
+  return order.status === 'draft' || order.status === 'sent'
+}
+function sourceLine(order: OrderView) {
+  if (order.tableId) return translate('堂食')
+  if (order.mode === 'eatIn') return translate('店内用餐')
+  const collection = order.collection
+  if (!collection) return ''
+  return [
+    translate(collection.source === 'phone' ? '电话' : '柜台'),
+    collection.name || translate('现场打包'),
+    collection.tail ? '(***) ***-' + collection.tail : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+function whenLine(order: OrderView, zone: string, progress?: KitchenProgressOrder) {
+  if (order.collection?.due) return translate('预计') + ' ' + displayDue(order.collection)
+  const sent = order.collection?.queued ?? progress?.queued
+  if (sent) return translate('送厨') + ' ' + stamp(sent, zone)
+  return translate('下单') + ' ' + stamp(order.created, zone)
+}
+function prepLabel(order: OrderView, progress?: KitchenProgressOrder) {
+  if (order.status === 'cancelled') return '已撤销'
+  if (order.collection?.collected) return '已取餐'
+  if (order.collection?.ready) return '已备好'
+  if (progress) {
+    const items = progress.items.filter((item) => item.active)
+    if (progress.items.some((item) => item.notice) || progress.tickets.length) return '改退'
+    if (items.some((item) => item.progress === 'unknown')) return '待核实纸票'
+    if (
+      items.length &&
+      items.every((item) => item.progress === 'completed' || item.progress === 'stopped')
+    )
+      return '已完成'
+    if (items.some((item) => item.progress === 'started')) return '制作中'
+    return '待制作'
+  }
+  if (!order.check) return '点餐中'
+  return '已送厨'
+}
+function matchesOrder(order: OrderView, term: string, phoneIds?: string[]) {
+  if (!term) return true
+  if (phoneIds) return phoneIds.includes(order.id)
+  const text = term.toLowerCase().replace(/^#/, '')
+  const pickup = String(order.pickup ?? '')
+  const tail = term.replace(/\D/g, '')
+  return !!(
+    order.tableId?.toLowerCase().includes(text) ||
+    pickup === text ||
+    pickup.padStart(3, '0') === text ||
+    order.collection?.name?.toLowerCase().includes(text) ||
+    (tail && order.collection?.tail === tail.slice(-4)) ||
+    order.payment?.id.includes(term) ||
+    order.id.includes(term)
+  )
+}
 function ticketText(ticket: KitchenTicket) {
   const after = ticket.after
   if (!after)
@@ -97,11 +166,13 @@ export function Records({
   state: State
   api: Store
   settlement?: boolean
-  page: Extract<Page, 'history' | 'report' | 'audit' | 'kitchen'>
+  page: Extract<Page, 'history' | 'report' | 'audit'>
 }) {
   const go = useNav((s) => s.go)
-  const [pickup, search] = useState('')
-  const [dayFilter, filterDay] = useState('')
+  const [query, setQuery] = useState('')
+  const [scope, setScope] = useState<'open' | 'done' | 'all'>('open')
+  const [dayChoice, filterDay] = useState<string | null>(null)
+  const phone = usePhoneSearch(query, api)
   const [closing, setClosing] = useState('')
   const context = (id?: string | null) => state.days.find((d) => d.id === id)
   const zone = (id?: string | null) => context(id)?.zone ?? state.store.zone
@@ -154,17 +225,35 @@ export function Records({
     const o = state.orders.find((o) => o.id === task.orderId)
     return o?.mode ? orderLabel(o) : ''
   }
-  const [view, switchView] = useState('订单历史')
+  const [view, switchView] = useState('订单')
   const [serial, filterSerial] = useState('')
-  const receipts = state.settlements?.filter((r) => r.id.includes(serial.trim())) ?? []
+  const lookup = (view === '订单' ? query : serial).trim()
+  const receipts = state.settlements?.filter((r) => r.id.includes(lookup)) ?? []
+  const defaultDay = state.days.find((d) => !d.closed)?.id ?? state.days[0]?.id ?? ''
+  const dayFilter = dayChoice ?? defaultDay
+  const term = query.trim()
   const results = state.orders
     .filter(
       (o) =>
-        !serial.trim() ||
-        o.payment?.id.includes(serial.trim()) ||
-        forOrder(state, o).some((s) => s.id.includes(serial.trim())),
+        !lookup ||
+        o.payment?.id.includes(lookup) ||
+        forOrder(state, o).some((s) => s.id.includes(lookup)) ||
+        (view === '订单' && matchesOrder(o, term, phone?.ids)),
     )
-    .filter((o) => (!dayFilter || dayFilter === o.dayId) && (!pickup || o.pickup === Number(pickup)))
+    .filter((o) => view !== '订单' || !dayFilter || dayFilter === o.dayId)
+    .filter((o) => view !== '订单' || !!term || scope === 'all' || (scope === 'open') === unfinished(o))
+    .sort((a, b) => {
+      if (view !== '订单') return 0
+      const open = Number(unfinished(b)) - Number(unfinished(a))
+      if (open) return open
+      if (unfinished(a))
+        return (
+          (a.collection?.due ?? a.collection?.queued ?? a.created).localeCompare(
+            b.collection?.due ?? b.collection?.queued ?? b.created,
+          ) || (a.pickup ?? 0) - (b.pickup ?? 0)
+        )
+      return b.created.localeCompare(a.created)
+    })
   const trail = (task: Task) => (
     <Trail
       service={service(task)}
@@ -174,19 +263,20 @@ export function Records({
       zone={zone(state.orders.find((o) => o.id === task.orderId)?.dayId)}
     />
   )
-  const headings = { history: '订单历史', audit: '业务审计', kitchen: '厨房任务', report: '营业报表' }
+  const headings = { history: '订单', audit: '业务审计', report: '营业报表' }
   return (
     <section className="workspace h-full">
       <div className="row mb-5">
         <h1>{translate(page === 'history' ? view : headings[page])}</h1>
         <small>
-          {translate(page === 'kitchen' ? '待处理仅表示已排队 · 未连接打印机' : state.store.zone)}
+          {page === 'history' && view === '订单' ? translate('未完成优先') + ' · ' : ''}
+          {translate(state.store.zone)}
         </small>
       </div>
       {page === 'history' && state.settlements && (
         <>
           <div className="billing-tools mb-3">
-            {['订单历史', '账单历史', '收款记录'].map((v) => (
+            {['订单', '账单历史', '收款记录'].map((v) => (
               <button
                 className={view === v ? 'primary' : 'secondary'}
                 key={v}
@@ -195,25 +285,27 @@ export function Records({
                 {translate(v)}
               </button>
             ))}
-            <input
-              className="finder"
-              aria-label={translate('按流水查找')}
-              placeholder={translate('按流水查找')}
-              value={serial}
-              onChange={(e) => filterSerial(e.target.value)}
-            />
+            {view !== '订单' && (
+              <input
+                className="finder"
+                aria-label={translate('按流水查找')}
+                placeholder={translate('按流水查找')}
+                value={serial}
+                onChange={(e) => filterSerial(e.target.value)}
+              />
+            )}
           </div>
-          {(view !== '订单历史' || serial.trim()) &&
+          {(view !== '订单' || lookup) &&
             state.m7?.ops
               .filter(
                 (o) =>
                   !o.legacy &&
                   [o.id, o.paymentId, o.settlementId, ...o.shares.map((s) => s.billId)].some((id) =>
-                    id?.includes(serial.trim()),
+                    id?.includes(lookup),
                   ),
               )
               .map((op) => <Operation key={op.id} op={op} state={state} />)}
-          {(view !== '订单历史' || serial.trim()) &&
+          {(view !== '订单' || lookup) &&
             receipts.map((r) =>
               view === '账单历史' ? (
                 r.bills.map((b) => <PaymentTrail key={b.id} state={state} receipt={r} billId={b.id} />)
@@ -221,7 +313,7 @@ export function Records({
                 <PaymentTrail key={r.id} receipt={r} state={state} />
               ),
             )}
-          {view !== '订单历史' &&
+          {view !== '订单' &&
             results
               .filter((o) => o.payment && !mixedReceipt(state, o.payment.id))
               .map((o) => (
@@ -255,170 +347,218 @@ export function Records({
               ))}
         </>
       )}
-      {page === 'history' && view === '订单历史' && (
+      {page === 'history' && view === '订单' && (
         <>
-          {state.orders.some((o) => o.mode) && (
-            <div className="flex gap-3 mb-4">
+          <div className="order-history-filters">
+            <label>
+              <Search size={18} />
               <input
-                className="finder"
-                aria-label={translate('按取餐号查单')}
-                placeholder={translate('按取餐号查单')}
-                inputMode="numeric"
-                value={pickup}
-                onChange={(e) => search(e.target.value.trim())}
+                type="search"
+                aria-label={translate('查找订单')}
+                placeholder={translate('取餐号、桌号、姓名或尾号')}
+                autoComplete="off"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
-              <select
-                className="finder"
-                aria-label={translate('营业日批次')}
-                value={dayFilter}
-                onChange={(e) => filterDay(e.target.value)}
-              >
-                <option value="">{translate('所有营业日')}</option>
-                {state.days.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {dateText(d.date)} · {clock(d.opened, d.id)} · {d.id.slice(0, 6)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {!results.length && <p>{translate('暂无订单')}</p>}
-          {results.map((o) => (
-            <details key={o.id}>
-              <summary>
-                <span>
-                  {translate(orderLabel(o))} · {date(o.dayId)} {clock(o.created, o.dayId)} ·{' '}
-                  {o.portions.filter((p) => p.status !== 'cancelled').length} {translate('份')}
-                </span>
-                <span>
-                  {translate(
-                    o.status === 'cancelled'
-                      ? '已撤销'
-                      : o.payment || o.status === 'paid'
-                        ? '已结清'
-                        : o.check
-                          ? '已送厨'
-                          : '点餐中',
-                  )}{' '}
-                  · {money(o.total + (o.splitPaid ?? 0))}
-                </span>
-              </summary>
-              <small>
-                {translate('订单')} {o.id}{' '}
-                {translate(
-                  o.mode &&
-                    (o.collection?.source === 'phone' ? ' · 电话' : ' · 柜台') +
-                      ' · 营业日批次 ' +
-                      o.dayId.slice(0, 6),
-                )}
-              </small>
-              {o.mode === 'toGo' && (
-                <p className="break-all">
-                  {o.collection ? (
-                    <>
-                      {displayDue(o.collection)} {o.collection.name}{' '}
-                      {o.collection.tail && '(***) ***-' + o.collection.tail} ·{' '}
+            </label>
+            <select
+              aria-label={translate('订单范围')}
+              value={scope}
+              onChange={(e) => setScope(e.target.value as 'open' | 'done' | 'all')}
+            >
+              <option value="open">{translate('未完成')}</option>
+              <option value="done">{translate('已结束')}</option>
+              <option value="all">{translate('全部订单')}</option>
+            </select>
+            <select
+              aria-label={translate('营业日批次')}
+              value={dayFilter}
+              onChange={(e) => filterDay(e.target.value)}
+            >
+              <option value="">{translate('所有营业日')}</option>
+              {state.days.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {dateText(d.date)} · {clock(d.opened, d.id)} · {d.id.slice(0, 6)}
+                </option>
+              ))}
+            </select>
+          </div>
+          {phone?.hint && <p role="status">{translate(phone.hint)}</p>}
+          {!results.length && <p>{translate(state.orders.length ? '没有匹配的订单' : '暂无订单')}</p>}
+          <div className="order-history-grid">
+            {results.map((o) => {
+              const progress = state.kitchenProgress?.find((row) => row.orderId === o.id)
+              const open = unfinished(o)
+              const paid = !!(o.payment || o.status === 'paid')
+              return (
+                <article
+                  key={o.id}
+                  className={
+                    'order-card' + (o.status === 'cancelled' ? ' cancelled' : open ? '' : ' done')
+                  }
+                >
+                  <details>
+                    <summary>
+                      <span className="order-card-main">
+                        <b>{translate(orderLabel(o))}</b>
+                        {sourceLine(o) && <span>{sourceLine(o)}</span>}
+                        <span>{whenLine(o, zone(o.dayId), progress)}</span>
+                        <span className="order-card-flags">
+                          <span>{translate(paid ? '已付款' : '未付款')}</span>
+                          {o.collection && (
+                            <span>{translate(o.collection.ready ? '已备好' : '未备好')}</span>
+                          )}
+                          {o.collection && (
+                            <span>{translate(o.collection.collected ? '已取餐' : '未取餐')}</span>
+                          )}
+                          <span>
+                            {o.portions.filter((p) => p.status !== 'cancelled').length} {translate('份')}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="order-card-side">
+                        <b>{translate(prepLabel(o, progress))}</b>
+                        <span>
+                          {translate(paid ? '已收' : '应收')}{' '}
+                          {money(
+                            paid
+                              ? (o.payment?.paid ?? o.total)
+                              : (o.check?.due ?? o.total + (o.splitPaid ?? 0)),
+                          )}
+                        </span>
+                      </span>
+                    </summary>
+                    <small>
+                      {translate('订单')} {o.id}{' '}
                       {translate(
-                        o.status === 'cancelled'
-                          ? '已撤单'
-                          : o.collection.collected
-                            ? '已取餐 ' +
-                              stamp(o.collection.collected, o.collection.zone) +
-                              ' · ' +
-                              o.collection.actor +
-                              ' · ' +
-                              o.collection.terminal
-                            : o.collection.ready
-                              ? '已备好'
-                              : o.collection.queued
-                                ? '待制作'
-                                : '未送厨',
+                        o.mode &&
+                          (o.collection?.source === 'phone' ? ' · 电话' : ' · 柜台') +
+                            ' · 营业日批次 ' +
+                            o.dayId.slice(0, 6),
                       )}
-                    </>
-                  ) : (
-                    translate('历史交付状态未知')
-                  )}
-                </p>
-              )}
-              <ContactButton api={api} order={o} />
-              {o.mode && activeOrder(o) && (
-                <button className="secondary" onClick={() => go('floor', o.id)}>
-                  {translate('续点')} {translate(orderLabel(o))}
-                </button>
-              )}
-              {o.tableId && o.server && (
-                <p>
-                  {translate('开桌服务员')} {o.originalServer ?? '—'} · {translate('当前负责人')}{' '}
-                  {o.server}
-                </p>
-              )}
-              {o.tableId && o.check && state.service && (
-                <CreditPreview order={o} credit={state.service.credit} />
-              )}
-              <Lines order={o} showCancelled />
-              {state.paidNotes && <PaidNotes api={api} order={o} />}
-              {!serial.trim() &&
-                forOrder(state, o).map((r) => <PaymentTrail key={r.id} receipt={r} state={state} />)}
-              {Array.from(
-                Map.groupBy(
-                  state.tasks.filter((task) => task.orderId === o.id),
-                  (task) => task.batchNo,
-                ),
-                ([batchNo, tasks]) => (
-                  <div className="row pt-3" key={batchNo}>
-                    <span>
-                      {translate('第')} {batchNo} {translate('批 ·')} {clock(tasks[0]!.created, o.dayId)}{' '}
-                      · {tasks.length} {translate('份')}
-                    </span>
-                    <b>
-                      {translate('送出时')} {money(tasks.reduce((n, t) => n + t.snapshot.total, 0))}
-                    </b>
+                    </small>
+                    {o.mode === 'toGo' && (
+                      <p className="break-all">
+                        {o.collection ? (
+                          <>
+                            {displayDue(o.collection)} {o.collection.name}{' '}
+                            {o.collection.tail && '(***) ***-' + o.collection.tail} ·{' '}
+                            {translate(
+                              o.status === 'cancelled'
+                                ? '已撤单'
+                                : o.collection.collected
+                                  ? '已取餐 ' +
+                                    stamp(o.collection.collected, o.collection.zone) +
+                                    ' · ' +
+                                    o.collection.actor +
+                                    ' · ' +
+                                    o.collection.terminal
+                                  : o.collection.ready
+                                    ? '已备好'
+                                    : o.collection.queued
+                                      ? '待制作'
+                                      : '未送厨',
+                            )}
+                          </>
+                        ) : (
+                          translate('历史交付状态未知')
+                        )}
+                      </p>
+                    )}
+                    <ContactButton api={api} order={o} />
+                    {o.tableId && o.server && (
+                      <p>
+                        {translate('开桌服务员')} {o.originalServer ?? '—'} · {translate('当前负责人')}{' '}
+                        {o.server}
+                      </p>
+                    )}
+                    {o.tableId && o.check && state.service && (
+                      <CreditPreview order={o} credit={state.service.credit} />
+                    )}
+                    <Lines order={o} showCancelled />
+                    {state.paidNotes && <PaidNotes api={api} order={o} />}
+                    {!lookup &&
+                      forOrder(state, o).map((r) => (
+                        <PaymentTrail key={r.id} receipt={r} state={state} />
+                      ))}
+                    {Array.from(
+                      Map.groupBy(
+                        state.tasks.filter((task) => task.orderId === o.id),
+                        (task) => task.batchNo,
+                      ),
+                      ([batchNo, tasks]) => (
+                        <div className="row pt-3" key={batchNo}>
+                          <span>
+                            {translate('第')} {batchNo} {translate('批 ·')}{' '}
+                            {clock(tasks[0]!.created, o.dayId)} · {tasks.length} {translate('份')}
+                          </span>
+                          <b>
+                            {translate('送出时')}{' '}
+                            {money(tasks.reduce((n, t) => n + t.snapshot.total, 0))}
+                          </b>
+                        </div>
+                      ),
+                    )}
+                    {state.tasks.filter((t) => t.orderId === o.id && byTask.has(t.id)).map(trail)}
+                    {o.check && (
+                      <p className="pt-3">
+                        {translate(o.check.status === 'cancelled' ? '账单已撤销' : '已送应收')}{' '}
+                        {money(o.check.due)} {translate('·\n                  未送')} {o.unsentCount}{' '}
+                        {translate('份')}
+                      </p>
+                    )}
+                    {state.m7?.ops
+                      .filter((op) => !op.legacy && op.orderIds.includes(o.id))
+                      .map((op) => (
+                        <Operation
+                          key={op.id}
+                          op={op}
+                          state={state}
+                          tipsOnly
+                          {...(o.status === 'paid' &&
+                          api.station &&
+                          api.station.session.role !== 'server'
+                            ? { api }
+                            : {})}
+                        />
+                      ))}
+                    {o.payment && !mixedReceipt(state, o.payment.id) && (
+                      <div className="pt-4">
+                        <p>
+                          {translate('收款流水')} {o.payment.id} · {o.payment.at}
+                        </p>
+                        {o.payment.external ? (
+                          <ExternalPayment value={o.payment.external} />
+                        ) : (
+                          <>
+                            {translate('收到现金')} {money(o.payment.tendered)} {translate('· 找零')}{' '}
+                            {money(o.payment.change)} {translate('· 净收')} {money(o.payment.paid)}
+                          </>
+                        )}
+                        {o.payment.collectedBy && (
+                          <p>
+                            {o.payment.tableId} {translate('收款人')} {o.payment.collectedBy}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </details>
+                  <div className="order-card-actions">
+                    {open && (o.mode || o.tableId) && activeOrder(o) && (
+                      <button className="secondary" onClick={() => go('floor', o.id)}>
+                        {translate('续点')} {translate(orderLabel(o))}
+                      </button>
+                    )}
+                    {o.collection?.queued && !o.collection.collected && o.status !== 'cancelled' && (
+                      <button className="primary" onClick={() => go('pickup')}>
+                        {translate('去取餐')}
+                      </button>
+                    )}
                   </div>
-                ),
-              )}
-              {state.tasks.filter((t) => t.orderId === o.id && byTask.has(t.id)).map(trail)}
-              {o.check && (
-                <p className="pt-3">
-                  {translate(o.check.status === 'cancelled' ? '账单已撤销' : '已送应收')}{' '}
-                  {money(o.check.due)} {translate('·\n                  未送')} {o.unsentCount}{' '}
-                  {translate('份')}
-                </p>
-              )}
-              {state.m7?.ops
-                .filter((op) => !op.legacy && op.orderIds.includes(o.id))
-                .map((op) => (
-                  <Operation
-                    key={op.id}
-                    op={op}
-                    state={state}
-                    tipsOnly
-                    {...(o.status === 'paid' && api.station && api.station.session.role !== 'server'
-                      ? { api }
-                      : {})}
-                  />
-                ))}
-              {o.payment && !mixedReceipt(state, o.payment.id) && (
-                <div className="pt-4">
-                  <p>
-                    {translate('收款流水')} {o.payment.id} · {o.payment.at}
-                  </p>
-                  {o.payment.external ? (
-                    <ExternalPayment value={o.payment.external} />
-                  ) : (
-                    <>
-                      {translate('收到现金')} {money(o.payment.tendered)} {translate('· 找零')}{' '}
-                      {money(o.payment.change)} {translate('· 净收')} {money(o.payment.paid)}
-                    </>
-                  )}
-                  {o.payment.collectedBy && (
-                    <p>
-                      {o.payment.tableId} {translate('收款人')} {o.payment.collectedBy}
-                    </p>
-                  )}
-                </div>
-              )}
-            </details>
-          ))}
+                </article>
+              )
+            })}
+          </div>
         </>
       )}
       {page === 'audit' && (
@@ -467,94 +607,6 @@ export function Records({
               </div>
             </details>
           ))}
-        </>
-      )}
-      {page === 'kitchen' && (
-        <>
-          {!state.tasks.length && <p>{translate('暂无厨房任务')}</p>}
-          {state.tasks
-            .flatMap((t) => [
-              { t, ticket: null as KitchenTicket | null, created: t.created },
-              ...(byTask.get(t.id) ?? []).map((ticket) => ({ t, ticket, created: ticket.created })),
-            ])
-            .sort((a, b) => a.created.localeCompare(b.created))
-            .reverse()
-            .map(({ t, ticket, created }) => {
-              const order = state.orders.find((o) => o.id === t.orderId)
-              const p = t.snapshot
-              const number = (order?.portions.findIndex((line) => line.id === t.portionId) ?? -1) + 1
-              if (ticket)
-                return (
-                  <details key={'ticket-' + ticket.commandId} className={'ticket ' + ticket.kind}>
-                    <summary>
-                      <b className={ticket.after ? 'online' : 'warning'}>
-                        {translate(ticket.tableId ?? (order && orderLabel(order)))}{' '}
-                        {translate(order?.collection?.due && ' · 预计 ' + displayDue(order.collection))}{' '}
-                        {translate('· 第')} {t.batchNo} {translate('批 · 第')} {number}{' '}
-                        {translate('份 ·')}{' '}
-                        {translate(
-                          order?.mode
-                            ? order.collection?.source === 'phone'
-                              ? '电话'
-                              : '柜台'
-                            : seatLabel(ticket.seatNo),
-                        )}{' '}
-                        · {dishName(p)} · {ticketText(ticket)}
-                      </b>
-                      <span>
-                        {clock(created, order?.dayId)} ·{' '}
-                        <span className="badge">{translate('待处理')}</span>
-                      </span>
-                    </summary>
-                    <p>
-                      {translate(
-                        ticket.after ? '只调整列出的选项，其余不重做。' : '撤销该份，按最新配置核对。',
-                      )}
-                    </p>
-                    {trail(t)}
-                  </details>
-                )
-              return (
-                <details key={t.id}>
-                  <summary>
-                    <b>
-                      {translate(t.tableId ?? (order && orderLabel(order)))}{' '}
-                      {translate(order?.collection?.due && ' · 预计 ' + displayDue(order.collection))}{' '}
-                      {translate('· 第')} {t.batchNo} {translate('批 ·')}{' '}
-                      {translate(
-                        order?.mode
-                          ? order.mode === 'toGo'
-                            ? '打包'
-                            : '店内用餐'
-                          : t.seatNo
-                            ? t.seatNo + ' 号座'
-                            : '共享',
-                      )}{' '}
-                      · {p.station && p.station + ' · '}
-                      {dishName(p)}{' '}
-                      {translate(p.keep?.length ? '保留主菜 ' + p.keep.join('、') + ' 不重做 · ' : '')}
-                      {p.note} {p.choices.length > 0 && '· ' + p.choices.map(primaryName).join(' / ')}{' '}
-                      {translate('·\n                      第')} {number} {translate('份')}
-                      {translate(byTask.has(t.id) ? ' · 原票有变更' : '')}
-                    </b>
-                    <span>
-                      {clock(t.created, order?.dayId)} ·{' '}
-                      <span className="badge">{translate('待处理')}</span>
-                    </span>
-                  </summary>
-                  {byTask.has(t.id) && trail(t)}
-                  {t.created}
-                  <br />
-                  {translate('任务')} {t.id}
-                  <br />
-                  {translate('订单')} {t.orderId}
-                  <br />
-                  {translate('份号')} {t.portionId}
-                  <br />
-                  {translate('命令')} {t.commandId}
-                </details>
-              )
-            })}
         </>
       )}
       {page === 'report' && (

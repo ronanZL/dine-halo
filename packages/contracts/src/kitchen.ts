@@ -101,6 +101,7 @@ const config = T.Object(
     ),
     receiptPrinter: T.Optional(code),
     autoReceipt: T.Boolean(),
+    requirePackCheck: T.Optional(T.Boolean()),
   },
   strict,
 )
@@ -145,6 +146,7 @@ const request = T.Union([
     { action: T.Literal('pack'), commandId: id, workId: id, version, checked: T.Boolean() },
     strict,
   ),
+  T.Object({ action: T.Literal('packOrder'), commandId: id, orderId: id, version }, strict),
   T.Object(
     { action: T.Literal('board'), station: T.Optional(code), acrossOrders: T.Optional(T.Boolean()) },
     strict,
@@ -225,4 +227,45 @@ export type LegacyTask = {
   reviewedAt: number | null
   reviewer: string | null
   reason: string | null
+}
+export type KitchenProgressItem = {
+  id: string
+  portionId: string
+  portionNo: number
+  batchNo: number
+  station: string
+  zh: string
+  en: string
+  spec: string
+  note: string
+  choices: string[]
+  progress: 'pending' | 'unknown' | 'started' | 'completed' | 'stopped'
+  notice: 'change' | 'void' | null
+  active: boolean
+  fired: string
+}
+export type KitchenProgressTicket = {
+  kind: 'change' | 'void'
+  portionNo: number
+  batchNo: number
+  zh: string
+  en: string
+  choices: string[]
+  created: string
+}
+export type KitchenProgressOrder = {
+  orderId: string
+  tableId: string | null
+  pickup: number | null
+  mode: 'table' | 'toGo' | 'eatIn' | null
+  source: 'phone' | 'counter' | null
+  due: string | null
+  queued: string | null
+  zone: string
+  paid: boolean
+  ready: boolean
+  collected: boolean
+  when: string
+  items: KitchenProgressItem[]
+  tickets: KitchenProgressTicket[]
 }

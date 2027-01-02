@@ -80,7 +80,7 @@ test('Q02 Q03 Q06 Q15 Q16 counter order, resume and settle', async ({ page, cont
       await expect(button(page, '厨房')).toBeVisible({ timeout: 10000 })
     }
     await click('厨房')
-    await expect(page.locator('summary').first()).toContainText(/店内.*001/)
+    await expect(page.locator('.kitchen-progress-card').first()).toContainText(/店内.*001/)
     await click('营业')
     await click('日结')
     await expect(button(page, '确认日结')).toBeDisabled()
@@ -113,7 +113,7 @@ test('Q02 Q03 Q06 Q15 Q16 counter order, resume and settle', async ({ page, cont
     await click('$30')
     await click('确认收款')
     await click('订单')
-    await page.getByLabel('按取餐号查单').fill('002')
+    await page.getByLabel('查找订单').fill('002')
     await expect(page.locator('summary')).toHaveCount(1)
     await expect(page.locator('summary')).toContainText(/外带.*002/)
     await click('营业')

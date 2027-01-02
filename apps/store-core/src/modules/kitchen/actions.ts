@@ -5,7 +5,7 @@ import { requireRule } from '../../platform/errors.ts'
 import { publishConfig } from './config.ts'
 import { printAction } from './print-admin.ts'
 import { changeWork } from './board.ts'
-import { packItem } from './packing.ts'
+import { packItem, packOrder } from './packing.ts'
 export type Operator = { id: string; device: string; role: EmployeeRole; stations: string[] }
 type Mutation = Exclude<Extract<KitchenRequest, { commandId: string }>, { action: 'review' }>
 function fingerprint(input: Mutation, person: Operator) {
@@ -20,7 +20,8 @@ export async function kitchenAction(tx: Tx, input: Mutation, person: Operator) {
   const manager = person.role === 'owner' || person.role === 'manager'
   const actor = person.id,
     device = person.device
-  if (input.action === 'pack') requireRule(manager || person.role === 'expo', 'FORBIDDEN')
+  if (input.action === 'pack' || input.action === 'packOrder')
+    requireRule(manager || person.role === 'expo', 'FORBIDDEN')
   else if (input.action !== 'work') requireRule(manager, 'FORBIDDEN')
   const key = 'kitchen:' + input.commandId
   const hash = fingerprint(input, person)
@@ -39,6 +40,10 @@ export async function kitchenAction(tx: Tx, input: Mutation, person: Operator) {
   if (input.action === 'pack') {
     target = input.workId
     await packItem(tx, input, person, at)
+  }
+  if (input.action === 'packOrder') {
+    target = input.orderId
+    await packOrder(tx, input, person, at)
   }
   if (input.action === 'work') {
     target = input.workId

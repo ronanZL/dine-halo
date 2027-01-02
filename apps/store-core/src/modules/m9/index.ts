@@ -35,7 +35,10 @@ const schema = T.Union([
     { additionalProperties: false },
   ),
   T.Object(
-    { action: T.Literal('applyMenu'), version: T.Integer({ minimum: 1 }) },
+    {
+      action: T.Union([T.Literal('previewMenu'), T.Literal('applyMenu')]),
+      version: T.Integer({ minimum: 1 }),
+    },
     { additionalProperties: false },
   ),
   T.Object(
@@ -49,6 +52,12 @@ const schema = T.Union([
     { additionalProperties: false },
   ),
 ])
+const previewProducts = T.Array(
+  T.Object(
+    { code: T.String(), zh: T.String(), en: T.String(), base: T.Integer({ minimum: 0 }) },
+    { additionalProperties: false },
+  ),
+)
 function errorCode(e: unknown) {
   return e instanceof Error && /^[A-Z_]+$/.test(e.message) ? e.message : 'OFFLINE'
 }
@@ -277,6 +286,36 @@ export function createSync(db: DB, serial: Serial = inline) {
       must(Value.Check(schema, input))
       if (action === 'alerts' || action === 'orders' || action === 'snapshot')
         return { status: 200, body: await view(action) }
+      if (action === 'previewMenu') {
+        const { store, call } = cloud()
+        const s = await serial(local)
+        must(!s.bound || s.bound === store, 'BOUND')
+        must(version > s.active && version === latest, 'STALE_MENU')
+        const data = await call<{
+          version: number
+          products: unknown
+          mode?: string
+          changes?: unknown
+        }>('hostPreview', { version, previous: s.active })
+        must(data.version === version, 'STALE_MENU')
+        must(Value.Check(previewProducts, data.products), 'INVALID_MENU')
+        const info = await view('status')
+        must('latest' in info && version === info.latest && version > info.version, 'STALE_MENU')
+        const changes = Value.Check(
+          T.Array(
+            T.Object({
+              code: T.String(),
+              kind: T.String(),
+              fields: T.Array(T.String()),
+              station: T.Optional(T.String()),
+            }),
+          ),
+          data.changes,
+        )
+          ? data.changes
+          : []
+        return { status: 200, body: { ...info, products: data.products, mode: data.mode, changes } }
+      }
       if (
         action === 'status' ||
         action === 'connect' ||

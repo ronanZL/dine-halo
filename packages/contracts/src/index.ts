@@ -4,7 +4,7 @@ export * from './identity.ts'
 export * from './m7.ts'
 export * from './kitchen.ts'
 import type { M7State, M7Totals } from './m7.ts'
-import type { KitchenCarry } from './kitchen.ts'
+import type { KitchenCarry, KitchenProgressOrder } from './kitchen.ts'
 export * from './command-roles.ts'
 import type {
   BusinessDate,
@@ -94,6 +94,9 @@ const menu = T.Object(
   },
   strict,
 )
+export function validMenuShape(value: unknown): value is Menu {
+  return Value.Check(menu, value)
+}
 const draftMenu = T.Object(
   {
     ...menu.properties,
@@ -940,6 +943,7 @@ export type State = {
   dispatchFirst?: boolean
   m7?: M7State
   kitchenAlerts?: { warning: number; overdue: number; printing: number; notices: number }
+  kitchenProgress?: KitchenProgressOrder[]
   serviceStaff?: { id: string; name: string; active: boolean }[]
   settlements?: Settlement[]
   changeLimit?: number

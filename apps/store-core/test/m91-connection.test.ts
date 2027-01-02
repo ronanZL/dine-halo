@@ -58,6 +58,28 @@ it('checks cloud status without uploading, binds only on successful sync and nev
     })
     expect(JSON.stringify(status)).not.toContain('host-secret')
     expect(fetcher.mock.calls[0]![0]).toContain('/hostStatus')
+    const preview = { action: 'previewMenu', version: 2 }
+    expect((await m9(db, preview, { ...ctx, role: 'cashier' })).status).toBe(403)
+    expect((await m9(db, { ...preview, action: 'applyMenu' }, ctx)).body).toMatchObject({
+      error: 'BOUND',
+    })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    const products = [{ code: 'T01', zh: '茶', en: 'Tea', base: 300 }]
+    fetcher.mockResolvedValueOnce(Response.json({ ok: true, version: 2, products }))
+    expect((await m9(db, preview, ctx)).body).toMatchObject({
+      ok: true,
+      bound: null,
+      version: 0,
+      latest: 2,
+      products,
+      auto: false,
+      lastSync: null,
+    })
+    expect(fetcher.mock.calls[1]![0]).toContain('/hostPreview')
+    fetcher.mockResolvedValueOnce(Response.json({ ok: true, version: 3, products }))
+    expect((await m9(db, preview, ctx)).body).toMatchObject({ error: 'STALE_MENU' })
+    fetcher.mockResolvedValueOnce(Response.json({ ok: true, version: 2, products: [{}] }))
+    expect((await m9(db, preview, ctx)).body).toMatchObject({ error: 'INVALID_MENU' })
     fetcher.mockRejectedValueOnce(new Error('network'))
     expect((await run('connect')).body).toMatchObject({ error: 'OFFLINE' })
     fetcher.mockResolvedValueOnce(metadata())
@@ -94,6 +116,7 @@ it('checks cloud status without uploading, binds only on successful sync and nev
     ).toHaveLength(1)
     const count = fetcher.mock.calls.length
     vi.stubEnv('DINEHALO_CLOUD_STORE', 'another')
+    expect((await m9(db, preview, ctx)).body).toMatchObject({ error: 'BOUND' })
     expect((await run('status')).body).toMatchObject({ issue: 'BOUND' })
     expect((await run('connect')).body).toMatchObject({ error: 'BOUND' })
     expect((await m9(db, { action: 'status' }, { ...ctx, role: 'cashier' })).status).toBe(403)

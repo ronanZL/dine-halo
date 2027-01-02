@@ -436,6 +436,14 @@ export function KitchenConfigEditor({ token, t }: { token: string; t: Labels }) 
               />
               {t('收款后自动打印', 'Auto-print after payment')}
             </label>
+            <label className="id-row">
+              <input
+                type="checkbox"
+                checked={config.requirePackCheck !== false}
+                onChange={(e) => edit({ requirePackCheck: e.target.checked })}
+              />
+              {t('外带单必须出餐核对', 'Require packing checks for takeout')}
+            </label>
           </div>
         </section>
         <section>

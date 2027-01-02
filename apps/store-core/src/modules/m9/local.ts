@@ -1,8 +1,8 @@
 ﻿import { createHash, randomUUID } from 'node:crypto'
-import { previewConfig, readConfig } from '../kitchen/index.ts'
+import { previewConfig, readConfig, publishConfig } from '../kitchen/index.ts'
 import { sql } from 'kysely'
 import { type EmployeeRole, validEmployeeCommand } from '@dinehalo/contracts'
-import type { Menu } from '@dinehalo/pricing'
+import { demoMenu, type Offer, type Menu } from '@dinehalo/pricing'
 import type { DB, Tx } from '../../platform/schema.ts'
 import { catalog, manage } from '../menu/index.ts'
 import { activeSettings } from '../settings/index.ts'
@@ -111,12 +111,42 @@ export async function stageUpload(db: DB, manual?: Context) {
     }
   }
 }
+// Pre-version Pine Garden stores have seven offers, not the nine demo templates.
+// Keep the original all-day availability and the actual stock links.
+async function initialMenu(tx: Tx, latest?: Menu): Promise<Menu> {
+  if (latest)
+    return {
+      ...latest,
+      products: latest.products.map((p) => (p.station === undefined ? { ...p, station: '热档' } : p)),
+    }
+  const { zone, cutoff } = await tx
+    .selectFrom('stores')
+    .select(['zone', 'cutoff'])
+    .executeTakeFirstOrThrow()
+  const rows = await tx
+    .selectFrom('menu')
+    .leftJoin('stock_links', 'stock_links.code', 'menu.code')
+    .select(['offer', 'pool_id'])
+    .orderBy('menu.code')
+    .execute()
+  const defaults = demoMenu()
+  const products = rows.map((row) => {
+    const { code, zh, en, base } = JSON.parse(row.offer) as Offer
+    const seed = defaults.products.find((p) => p.code === code)
+    must(seed && row.pool_id, 'INVALID_MENU')
+    return { ...seed, zh, en, base, pool: row.pool_id, station: '热档', lunchOnly: false }
+  })
+  return { ...defaults, zone, cutoff, products }
+}
 export async function applyMenu(db: DB, c: Context, version: number, serial: Serial) {
   const { call, store } = cloud()
   const local = await serial(() => state(db))
   must(local.bound === store, 'BOUND')
   must(version > local.active, 'STALE_MENU')
-  const data = await call<{ version: number; digest: string; menu: Menu }>('hostMenu', { version })
+  const data = await call<{ version: number; digest: string; menu: Menu; expected?: string }>(
+    'hostMenu',
+    { version, previous: local.active },
+  )
   must(data.version === version, 'STALE_MENU')
   const menu = data.menu
   must(menu && hash(menu) === data.digest, 'DAMAGED')
@@ -127,6 +157,11 @@ export async function applyMenu(db: DB, c: Context, version: number, serial: Ser
       await c.verify?.(tx)
       const cat = await catalog(tx)
       must(!cat.draft, 'LOCAL_DRAFT')
+      if (data.expected) {
+        const previous = cat.history.at(-1)
+        const current = local.active ? previous : await initialMenu(tx, previous)
+        must(current && hash(current) === data.expected, 'LOCAL_CHANGED')
+      }
       const command = {
         commandId: randomUUID(),
         terminal: c.terminal,
@@ -140,8 +175,28 @@ export async function applyMenu(db: DB, c: Context, version: number, serial: Ser
       } as const
       must(validEmployeeCommand(command), 'INVALID_MENU')
       await manage(tx, command, new Date().toISOString())
-      const kitchen = await readConfig(tx)
-      must(!(await previewConfig(tx, kitchen.config)).some((row) => row.issue), 'KITCHEN_ROUTE')
+      const { config, version: kitchenVersion } = await readConfig(tx)
+      const routes = await previewConfig(tx, config)
+      // Only fill completely unrouted new items. Never shadow a local route,
+      // resolve ambiguous rules or create a physical station from a cloud label.
+      const missing = new Set(routes.filter((r) => r.issue).map((r) => r.productId))
+      for (const productId of missing) {
+        const station = menu.products.find((p) => p.id === productId)?.station
+        must(
+          station &&
+            config.stations.some((s) => s.id === station) &&
+            !cat.history
+              .at(-1)
+              ?.products.some((p) => p.id === productId && !p.archived && !p.storeOff) &&
+            routes
+              .filter((r) => r.productId === productId)
+              .every((r) => r.issue === 'missing' && !r.ruleIds.length) &&
+            config.rules.length < 2000,
+          'KITCHEN_ROUTE',
+        )
+        config.rules.push({ id: randomUUID(), productId, station })
+      }
+      if (missing.size) await publishConfig(tx, config, kitchenVersion)
       await sql`UPDATE m9_store SET active=${data.version},revision=${cat.revision + 1}`.execute(tx)
       await log(tx, c, 'activate', String(data.version), data.digest)
     }),
@@ -162,7 +217,11 @@ export async function inventory(tx: Tx) {
     .orderBy('id')
     .execute()
   const settings = (await activeSettings(tx))?.data
+  const foundation = current.active
+    ? undefined
+    : await initialMenu(tx, menu ? JSON.parse(menu.body) : undefined)
   return {
+    ...(foundation ? { baseline: { menu: foundation, key: hash(foundation) } } : {}),
     digest: current.active && menu ? hash(JSON.parse(menu.body)) : null,
     version: current.active,
     delivery: await deliveryConfig(tx),

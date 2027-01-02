@@ -35,6 +35,7 @@ export function filterState(state: State, role: Exclude<EmployeeRole, 'kitchen' 
         .map((swap) => ({ ...swap, feedback: '' })),
     },
     tasks,
+    kitchenProgress: (state.kitchenProgress ?? []).filter((order) => ids.has(order.orderId)),
     tickets: state.tickets
       .filter((ticket) => visibleTasks.has(ticket.taskId))
       .map((ticket) => ({ ...ticket, reason: '', approvedBy: null, restock: null })),
